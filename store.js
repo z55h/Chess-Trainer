@@ -24,6 +24,7 @@ export async function openDb(p) {
     if (o.key === p.key || !same(o.cc, p.cc) || !same(o.li, p.li)) continue; const d = await read('db:' + o.key, null), have = new Set(db.games.map(g => g.id)); if (!d?.games) continue;
     const E = {}, S = {}; for (const e of d.errors) (E[e.g] ||= []).push(e); for (const x of d.safe) S[x.g] = x;
     for (const g of d.games) { const speed = g.speed || o.speed; if (!have.has(g.id) && (p.speed === 'all' || p.speed === speed)) addGame(db, { game: { ...g, speed }, errors: E[g.id] || [], safe: S[g.id] }); }
+    if (db.games.length) db.updated = Math.max(db.updated || 0, d.updated || 0);
   }
   return db;
 }

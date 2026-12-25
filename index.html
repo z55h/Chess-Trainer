@@ -82,7 +82,7 @@ form .go button,.pickSpeed button,#known button{background:#fff;color:#103a68}
 .ends{display:flex;justify-content:space-between;font-size:15px;color:#dbe8f5}
 .go{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
 .hero .go button{background:#fff;color:#103a68}.hero .go .alt{background:transparent;color:#fff}
-#status{min-height:1.6em;margin-top:12px;font-size:15px}
+#status{min-height:1.6em;margin-top:12px;font-size:15px}#fTie{margin-top:2px;font-size:15px}
 .peek{cursor:pointer;border:0;padding:0;background:none;display:block;width:100%;color:inherit;text-align:start;font-weight:400}
 .peek p{margin-top:10px;font-size:15px}
 @media(max-width:760px){.hero .in{grid-template-columns:minmax(0,1fr);padding-block:20px 28px}}
@@ -128,7 +128,7 @@ form .go button,.pickSpeed button,#known button{background:#fff;color:#103a68}
 </style>
 <section class="sec" id="ask" hidden><div class="in"><h2 data-t="askTitle">Request for automatic updates</h2><p id="askText"></p><div class="act"><button id="askYes" data-t="askYes">Turn it on</button><button class="alt" id="askNo" data-t="askNo">Ignore</button></div><p id="askMsg" role="status"></p></div></section>
 <section class="sec"><div class="in"><h2 id="meName"></h2><p id="meWhat"></p><p class="soft" style="margin-bottom:8px" data-t="typesText">Which games should count?</p><div class="types" id="types"></div><div class="act"><button class="alt" id="change" data-t="change">Change account</button></div></div></section>
-<section class="sec tint"><div class="in"><h2 data-t="autoTitle">Update every 12 hours</h2><p id="autoText"></p><p class="soft" data-t="autoNote">Your results are stored encrypted on the server, and only this device has the key. Nobody else can read those files, not even the site owner.</p><div class="act"><button id="auto"></button></div><p id="autoMsg" role="status" class="soft"></p></div></section>
+<section class="sec tint"><div class="in"><h2 data-t="autoTitle">Update every 12 hours</h2><p id="autoText"></p><p class="soft" data-t="autoNote">When it is on, your results are stored encrypted on the server, and only this device has the key. Nobody else can read those files, not even the site owner.</p><div class="act"><button id="auto"></button></div><p id="autoMsg" role="status" class="soft"></p></div></section>
 <section class="sec"><div class="in"><h2 data-t="secondTitle">Your second device</h2><p data-t="secondText">Open your private link on the other device to get the same account there.</p><p class="soft" data-t="secondNote">Do not send it to anyone. Whoever opens it sees your results.</p><div class="act"><button id="mine" data-t="mine">Copy my private link</button></div><p id="mineMsg" role="status" class="soft"></p></div></section>
 <section class="sec tint"><div class="in"><h2 data-t="friendTitle">Know someone who plays?</h2><p data-t="friendText">Send them the site. They enter their own name, and only they see their results.</p><div class="act"><button id="invite" data-t="invite">Send the site to a friend</button></div><p id="inviteMsg" role="status" class="soft"></p></div></section>
 <section class="sec"><div class="in"><h2 data-t="langTitle">Language</h2><div class="act"><button class="alt" data-lang type="button"></button></div></div></section>

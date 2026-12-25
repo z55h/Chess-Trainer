@@ -35,7 +35,7 @@ function home() {
   $('queue').innerHTML = KINDS.filter(k => k !== kind && all.of[k].n).sort((a, b) => all.of[b].cost - all.of[a].cost).map(k => `<button data-k="${k}"><b>${KIND[k][0]}</b><span>${s.done.some(x => x.kind === k) ? T.solved : T.rate(mv(n2(all.of[k].rate)))}</span><small>${KIND[k][1]}</small><span class="bar"><i style="width:${all.of[k].cost / top * 100}%"></i></span></button>`).join('');
   const by = {}; for (const e of db.errors) (by[e.g] ||= []).push(e);
   $('games').innerHTML = db.games.slice(-8).reverse().map(g => `<div class="g"><span class="r ${g.res}">${T.res[g.res]}</span><div>${when(g.t)}${me.speed === 'all' && g.speed ? `${T.comma}${SPEED[g.speed]}` : ''} ${T.vs} ${mv(g.opp ?? '?')}${(by[g.id] || []).sort((a, b) => a.ply - b.ply).map(e => `<button class="link" data-e="${esc(e.id)}">${T.move((e.ply >> 1) + 1, KIND[e.kind][0])}</button>`).join('') || `<br><small>${T.clean}</small>`}</div><a href="${esc(g.url)}" target="_blank" rel="noopener">${T.game}</a></div>`).join('');
-  const d = store.progress.days[today()]; $('foot').innerHTML = T.foot(when(db.updated), mv(db.games.length)) + (d ? T.solvedToday(mv(d[0]), mv(d[1])) : '');
+  const d = store.progress.days[today()]; $('foot').innerHTML = T.foot(when(db.updated || db.games.at(-1).t), mv(db.games.length)) + (d ? T.solvedToday(mv(d[0]), mv(d[1])) : '');
 }
 const [near, far] = T.dir === 'ltr' ? ['start', 'end'] : ['end', 'start'];
 let drawn; function chart(kind, goal) {
@@ -52,7 +52,7 @@ new ResizeObserver(() => drawn?.()).observe($('chart'));
 const say = t => $('status').textContent = t, scanText = n => $('scan').textContent = n ? T.scanNew(n) : T.scan;
 async function look() { const p = me, l = (await missing(p, { have: new Set(db.games.map(g => g.id)), full: db.full, last: lastOf(db.games) })).games; if (p === me && !job) scanText(l.length); return l; }
 async function scan() {
-  if (job) return; const my = job = Date.now(), p = me, d = db, first = !d.games.length; $('scan').disabled = true; const pool = [];
+  if (job) return; const my = job = Date.now(), p = me, d = db, first = !d.full; $('scan').disabled = true; const pool = [];
   try {
     say(T.fetching); const todo = await look(); if (!todo.length) { d.full = true; await store.saveDb(p, d); say(d.games.length ? T.none(when(d.games.at(-1).t)) : T.empty(p.speed === 'all' ? '' : SPEED[p.speed])); return; }
     const total = todo.length; let done = 0, bad = 0, next = 0; $('runBox').hidden = false; $('run').style.width = '0'; say(T.working(games(total)));
