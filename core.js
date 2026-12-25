@@ -77,14 +77,14 @@ function reach(board, from) {
   return out;
 }
 const guarded = (c, color, i) => c._attacked(color, i);
-function forks(c, m) {
-  const me = c._turn, w = VALUE[m.piece]; c._makeMove(m); let n = 0;
-  for (const t of reach(c._board, m.to)) { const p = c._board[t]; if (p && p.color !== me && (p.type === 'k' || VALUE[p.type] > w || (VALUE[p.type] >= 3 && !guarded(c, other(me), t)))) n++; }
-  c._undoMove(); return n >= 2;
+function forks(c, m) {                     // the pieces hit by a double attack, or null
+  const me = c._turn, w = VALUE[m.piece]; c._makeMove(m); const hit = [];
+  for (const t of reach(c._board, m.to)) { const p = c._board[t]; if (p && p.color !== me && (p.type === 'k' || VALUE[p.type] > w || (VALUE[p.type] >= 3 && !guarded(c, other(me), t)))) hit.push(p.type); }
+  c._undoMove(); return hit.length >= 2 ? hit.sort((a, b) => (VALUE[b] || 99) - (VALUE[a] || 99)) : null;
 }
-// why the opponent's reply works
+// why the opponent's reply works, and which pieces it is about
 function motif(c, m, victim) {
-  if (forks(c, m)) return 'fork';
+  const two = forks(c, m); if (two) return { why: 'fork', on: two };
   const opp = other(victim), before = c._board.slice();
   c._makeMove(m);
   try {
@@ -92,21 +92,21 @@ function motif(c, m, victim) {
     for (let s = 0; s < 120; s++) {
       if (s & 0x88 || !B[s] || B[s].color !== opp || !'brq'.includes(B[s].type) || s === m.to) continue;
       const old = before[s] ? reach(before, s) : [];
-      for (const t of reach(B, s)) { const q = B[t]; if (old.includes(t) || !q || q.color !== victim) continue; if (q.type === 'k' || VALUE[q.type] >= 5 || (VALUE[q.type] >= 3 && !guarded(c, victim, t))) return 'discovered'; }
+      for (const t of reach(B, s)) { const q = B[t]; if (old.includes(t) || !q || q.color !== victim) continue; if (q.type === 'k' || VALUE[q.type] >= 5 || (VALUE[q.type] >= 3 && !guarded(c, victim, t))) return { why: 'discovered', on: [q.type] }; }
     }
     const p = B[m.to];
     if (p && 'brq'.includes(p.type)) for (const t of reach(B, m.to)) {
       const q = B[t]; if (!q || q.color !== victim) continue;
       const X = B.slice(); X[t] = undefined; const seen = reach(B, m.to);
-      for (const z of reach(X, m.to)) { const y = B[z]; if (seen.includes(z) || !y || y.color !== victim) continue; if ((y.type === 'k' || VALUE[y.type] >= 5 || VALUE[q.type] >= 5) && VALUE[q.type] >= 3) return 'pin'; }
+      for (const z of reach(X, m.to)) { const y = B[z]; if (seen.includes(z) || !y || y.color !== victim) continue; if ((y.type === 'k' || VALUE[y.type] >= 5 || VALUE[q.type] >= 5) && VALUE[q.type] >= 3) return { why: 'pin', on: [q.type, y.type] }; }
     }
-    if (m.captured) return 'exchange';
+    if (m.captured) return { why: 'exchange', on: [] };
     for (let s = 0; s < 120; s++) {
       const q = s & 0x88 ? null : B[s]; if (!q || q.color !== victim || VALUE[q.type] < 3) continue;
       const by = c.attackers(sq(s), opp); if (!by.length) continue;
-      if (!guarded(c, victim, s) || VALUE[q.type] > Math.min(...by.map(a => VALUE[B[idx(a)].type] || 99))) return 'attack';
+      if (!guarded(c, victim, s) || VALUE[q.type] > Math.min(...by.map(a => VALUE[B[idx(a)].type] || 99))) return { why: 'attack', on: [q.type] };
     }
-    return 'quiet';
+    return { why: 'quiet', on: [] };
   } finally { c._undoMove(); }
 }
 function passTurn(fen) { const f = fen.split(' '); f[1] = other(f[1]); f[3] = '-'; return f.join(' '); }
@@ -131,7 +131,7 @@ export function classify(fen, uci, before, after, ply) {
       if (!check) { const p = new Chess(passTurn(fen), { skipValidation: true }); old = legal(p).some(m => m.to === reply.to && m.captured && exchange(p, m) >= 2); }
       return out('capture', old ? 'ignored' : 'unguarded');
     }
-    const why = reply ? motif(c, reply, me) : '';
+    const why = reply ? motif(c, reply, me).why : '';
     return why === 'exchange' ? out('capture', 'exchange') : out('tactic', why);
   }
   if (gain - net >= 2) { const b = find(start, before.pv[0]); return out('missed', b && b.captured && exchange(start, b) >= 2 ? 'free' : 'tactic'); }
@@ -139,6 +139,43 @@ export function classify(fen, uci, before, after, ply) {
   if (ply < 20) return out('opening');
   return out(heavy <= 20 ? 'endgame' : 'plan');
 }
+
+// Why a move is wrong, from the engine's answer to it. Says nothing about what the right move was.
+// best: the line that should have been played. after: { mate, pv } seen from White once the move is on the board.
+export function explain(fen, uci, best, after, hadMate = false) {
+  const was = new Chess(fen, { skipValidation: true }), c = new Chess(fen, { skipValidation: true }), me = c._turn, foe = other(me), mv = find(c, uci), got = mv.captured || null, check = c.isCheck();
+  const base = (got ? VALUE[got] : 0) + (mv.promotion ? VALUE[mv.promotion] - 1 : 0); c._makeMove(mv); const next = c.fen(), reply = after.pv[0] ? find(c, after.pv[0]) : null;
+  if (!reply) return { why: 'stalemate', line: [] };
+  const out = { reply: after.pv[0], line: after.pv.slice(0, 8), got: null }, m1 = after.mate == null ? null : me === 'w' ? after.mate : -after.mate;
+  if (m1 != null && m1 < 0) return { ...out, why: m1 === -1 ? 'mate1' : 'mate' };
+  const net = base + swing(next, after.pv, me), gain = best.length ? swing(fen, best, me) : 0;
+  if (net <= -1 && gain - net >= 1 && !hadMate) {
+    const lost = -net, start = material(c, me), run = new Chess(next, { skipValidation: true }); let k = 0;
+    for (const u of out.line) { const m = find(run, u); if (!m) break; run._makeMove(m); k++; if (material(run, me) - start + base <= net && !(out.line[k] && isCap(find(run, out.line[k]) || {}))) break; } out.line = out.line.slice(0, k);
+    if (reply.captured && exchange(c, reply) >= Math.max(1, Math.min(3, lost - 1))) {
+      const at = sq(reply.to), from = sq(reply.from), hit = { ...out, on: [reply.captured], at, line: out.line.slice(0, 2) };
+      if (reply.to === mv.to) return { ...hit, why: 'into', got, back: after.pv[1]?.slice(2, 4) === at };
+      if (!was._board[reply.to]) return { ...hit, why: 'open' };                                              // en passant
+      if (!check && legal(new Chess(passTurn(fen), { skipValidation: true })).some(m => m.to === reply.to && m.captured && exchange(new Chess(passTurn(fen), { skipValidation: true }), m) >= 1)) return { ...hit, why: 'ignored' };
+      if (was.attackers(at, me).includes(sq(mv.from)) && !c.attackers(at, me).includes(sq(mv.to))) return { ...hit, why: 'guard' };
+      return { ...hit, why: !was.attackers(at, foe).includes(from) ? 'opened' : 'open' };
+    }
+    const why = motif(c, reply, me), at = sq(reply.to), retaken = after.pv[1]?.slice(2, 4) === at; if (!reply.captured) return { ...out, ...why, lost };
+    if (retaken) return { ...out, why: 'exchange', on: [], lost }; if (['fork', 'discovered'].includes(why.why)) return { ...out, ...why, lost };
+    return { ...out, why: 'more', on: [reply.captured], at, back: takesBack(c, reply), lost };      // back: you could take back, but the engine does not. See poisoned()
+  }
+  if (hadMate) return { ...out, why: 'missedMate' };
+  if (gain - net >= 1) return { ...out, why: net > 0 ? 'missedMore' : 'missed', lost: gain - net };
+  return { ...out, why: net === 0 ? 'weaker' : 'worse', line: out.line.slice(0, 5) };
+}
+// They took a piece and taking back does not work. `then` is the engine's answer to taking back; returns how that ends, or null if it was fine after all.
+export function poisoned(fen, uci, x, then) {
+  const c = new Chess(fen, { skipValidation: true }), me = c._turn, start = material(c, me); for (const u of [uci, x.reply, x.back]) c._makeMove(find(c, u));
+  const m = then.mate == null ? null : me === 'w' ? then.mate : -then.mate; if (!then.pv.length) return null; if (m != null && m < 0) return 'mate';
+  const total = material(c, me) + swing(c.fen(), then.pv, me) - start; return total < -x.lost ? 'more' : total === -x.lost ? 'back' : null;
+}
+// what the player takes back with when a capture wins nothing
+export function takesBack(c, m) { c._makeMove(m); let best = null; for (const r of legal(c)) if (r.to === m.to && r.captured && (!best || (VALUE[r.piece] || 100) < (VALUE[best.piece] || 100))) best = r; c._undoMove(); return best && uciOf(best); }
 
 // ---------- engine: the same UCI conversation with a native binary or a web worker ----------
 export class Engine {

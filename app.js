@@ -1,6 +1,6 @@
 import { Chess } from './vendor/chess.js';
 import { Board } from './board.js';
-import { Engine, KINDS, WINDOW, ENOUGH, SURE, SPEEDS, rates, plan, rival, find, exchange, chance, goodName, findPlayer, missing, lastOf, analyseGame, keyOf } from './core.js';
+import { Engine, KINDS, WINDOW, ENOUGH, SURE, SPEEDS, rates, plan, rival, find, exchange, explain, poisoned, takesBack, chance, goodName, findPlayer, missing, lastOf, analyseGame, keyOf } from './core.js';
 import * as store from './store.js';
 import { T, dress, switchLang } from './text.js';
 const { answer, sync, token, today } = store;
@@ -67,30 +67,95 @@ const board = new Board($('board'), u => move?.(u)); let move = null, session = 
 const ask = (t, p = '', m = '', tone = '') => { $('qT').innerHTML = t; $('qT').className = tone; $('qP').innerHTML = p; $('qM').innerHTML = m; };
 const buttons = list => { $('act').innerHTML = list.map(([t, , c], i) => `<button data-i="${i}" class="${c || ''}">${t}</button>`).join(''); $('act').onclick = e => { const b = e.target.closest('button'); if (b) list[b.dataset.i][1](); }; };
 const next = (t = T.go) => new Promise(ok => { buttons([[t, ok]]); $('act').firstChild.focus({ preventScroll: true }); });
-const played = extra => new Promise(ok => { move = u => { move = null; $('act').innerHTML = ''; ok(u); }; buttons(extra ? [[extra, () => { move = null; $('act').innerHTML = ''; ok(null); }, 'alt']] : []); });
+const played = (extra = []) => new Promise(ok => { const end = v => { move = null; $('act').innerHTML = ''; ok(v); }; move = end; buttons(extra.map(([t, v]) => [t, () => end(v), 'alt'])); });
 const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const facts = e => T.facts(when(e.t), e.left != null && mv(clock(e.left)), e.spent != null && mv(e.spent));
-async function fair(fen, u, best) { try { const e = await Promise.race([local(), new Promise((_, no) => setTimeout(no, 4000))]), w = fen.split(' ')[1] === 'w'; const [a, b] = [await e.score(after(fen, u).fen(), 60000), await e.score(after(fen, best).fen(), 60000)]; return chance(a, w) >= chance(b, w) - 8; } catch { return false; } }
+const pause = ms => new Promise(f => setTimeout(f, ms)), stay = my => (my === session ? null : new Promise(() => {}));   // stops here if the player left meanwhile
+let line = Promise.resolve(); const score = fen => (line = line.catch(() => {}).then(async () => (await Promise.race([local(), pause(8000).then(() => { throw new Error('engine'); })])).score(fen, 60000)));
+const white = fen => fen.split(' ')[1] === 'w';
+// how good is this move next to the best one? null when the engine does not answer
+async function judge(fen, u, best) { try { const w = white(fen), a = await score(after(fen, u).fen()), b = await score(after(fen, best).fen()), pu = Math.round(chance(a, w)), pb = Math.round(chance(b, w)); return { a, pu, pb, mate: b.mate != null && b.mate > 0 === w, ok: pu >= pb - 8 }; } catch { return null; } }
+function because(fen, u, x) {                                      // the reason in words
+  const next = after(fen, u).fen(), m = x.reply && mv(san(next, x.reply)), who = (x.on || []).map(p => T.yours[p]), one = x.at && T.on(who[0], mv(x.at)), cost = x.lost ? ' ' + T.cost(x.lost) : '';
+  switch (x.why) {
+    case 'poison': return T.why.poison(one, m, mv(san(after(next, x.reply).fen(), x.back)), x.then, x.how);
+    case 'into': return T.into(who[0], m) + (x.back ? ' ' + T.loseMore : x.got ? ' ' + T.onlyGot(T.piece[x.got]) : '');
+    case 'ignored': case 'guard': case 'opened': case 'open': return T.why[x.why](one, m);
+    case 'fork': case 'pin': return T.why[x.why](m, who[0], who[1]) + cost;
+    case 'discovered': case 'attack': return T.why[x.why](m, who[0]) + cost;
+    case 'more': return T.why.more(one, m) + cost;
+    case 'missed': return T.why.missed(x.lost);
+    case 'exchange': case 'quiet': return T.why[x.why](m) + cost;
+    default: return T.why[x.why](m);
+  }
+}
+const FOLLOW = ['poison', 'more', 'mate', 'fork', 'pin', 'discovered', 'attack', 'exchange', 'quiet', 'weaker', 'worse'], QUIET = ['stalemate', 'missed', 'missedMate', 'missedMore'];
+// a wrong move: say so, say why, and let the player choose between another try and the answer
+async function wrong(title, text, meta = '', follow = null) {
+  const my = session; let run = 0; ask(title, text, meta, 'bad');
+  const out = await new Promise(ok => buttons([[T.tryAgain, () => ok('again')], ...(follow ? [[T.playOut, async () => { const me = ++run; let f = follow.fen, said = []; board.show(at(f)); for (const u of follow.line) { await pause(said.length ? 900 : 350); if (me !== run || my !== session) return; said.push(san(f, u)); f = after(f, u).fen(); board.show(at(f), { last: u }); $('qM').innerHTML = mv(said.join(' ')); } }, 'alt']] : []), [T.showAnswer, () => ok('show'), 'alt']]));
+  run++; return out;
+}
+async function explained(fen, u, best, after1, hadMate) {
+  const my = session, x = explain(fen, u, best, after1, hadMate), next = after(fen, u).fen();
+  if (x.why === 'more' && x.back) { ask(T.checking); const f = after(after(next, x.reply).fen(), x.back).fen(), then = await score(f).catch(() => null), how = then && poisoned(fen, u, x, then); await stay(my); if (how) { x.why = 'poison'; x.how = how; x.then = mv(san(f, then.pv[0])); x.line = [x.reply, x.back, ...then.pv.slice(0, how === 'mate' ? 5 : 3)]; } }
+  board.show(at(next), { last: u }); if (x.reply && !QUIET.includes(x.why)) board.arrows([[x.reply, 'opp']]); return { text: because(fen, u, x), follow: FOLLOW.includes(x.why) && x.line.length > 1 ? { fen: next, line: x.line } : null };
+}
 
 async function reply(e, safe) {                                  // look at the opponent's answer first
-  const me = e.fen.split(' ')[1], opp = me === 'w' ? 'b' : 'w', c = after(e.fen, e.mv), fen = c.fen(), name = mv(san(e.fen, e.mv)); board.orient(me); board.show(at(e.fen), { instant: true }); await new Promise(f => setTimeout(f, 350)); board.show(c, { legal: legal(c), side: opp, last: e.mv }); board.arrows([[e.mv, 'you']]);
-  const catching = safe || e.kind === 'capture';
-  ask(catching ? T.askCapture(name) : e.kind === 'mate' ? T.askMate(name) : T.askReply(name), catching ? T.moveOrNone : T.moveTheirs);
-  const u = await played(catching ? T.safe : null);
-  if (safe) { const ok = !u; if (u) board.show(after(fen, u), { last: u }); ask(ok ? T.safeYes : T.safeNo, ok ? T.safeYesText : T.safeNoText, '', ok ? 'good' : 'bad'); await next(); return ok; }
-  const r = e.reply[0], x = c.get(r.slice(2, 4)), m = u && at(fen), t = m && find(m, u), ok = !!u && (u === r || (catching && u.slice(2, 4) === r.slice(2, 4)) || (catching && t.captured && exchange(m, t) >= 2) || (e.kind === 'mate' && after(fen, u).isCheckmate()));
-  const show = ok ? u : r; board.show(after(fen, show), { last: show }); board.arrows([[show, 'opp']]); const taken = c.get(show.slice(2, 4)) || x;
-  ask(ok ? T.right : u ? T.wrong : T.there, T.drop(mv(san(fen, show)), e.kind === 'mate' ? T.mates : taken ? T.takes(T.piece[taken.type]) : T.best, wm(e.p0), wm(e.p1)), facts(e), ok ? 'good' : 'bad'); await next(T.playBetter); return ok;
+  const my = session, me = e.fen.split(' ')[1], opp = me === 'w' ? 'b' : 'w', c = after(e.fen, e.mv), fen = c.fen(), name = mv(san(e.fen, e.mv)), catching = safe || e.kind === 'capture'; board.orient(me); board.show(at(e.fen), { instant: true }); await pause(350);
+  for (let first = true; ; first = false) {
+    await stay(my); board.show(c, { legal: legal(c), side: opp, last: e.mv }); board.arrows([[e.mv, 'you']]);
+    ask(catching ? T.askCapture(name) : e.kind === 'mate' ? T.askMate(name) : T.askReply(name), catching ? T.moveOrNone : T.moveTheirs);
+    const u = await played([...(catching ? [[T.safe, null]] : []), ...(first ? [] : [[T.showAnswer, 'show']])]), told = u === 'show', m = u && !told ? at(fen) : null, t = m && find(m, u); let ok = false, why = '', p1 = e.p1; if (m) board.show(after(fen, u), { last: u });
+    if (safe) {
+      if (!u || told) { ask(told ? T.safeIs : T.safeYes, T.safeYesText, '', told ? '' : 'good'); await next(); return first && !told; }
+      const r = t.captured && takesBack(m, t); if (r) board.arrows([[r, 'you']]); why = !t.captured ? T.noCapture : r ? T.takeBack(mv(san(fen, u)), mv(san(after(fen, u).fen(), r))) : T.safeNoText;
+      if (await wrong(t.captured ? T.safeNo : T.wrong, why) === 'show') { board.show(c, { last: e.mv }); ask(T.safeIs, T.safeYesText); await next(); return false; } continue;
+    }
+    const r = e.reply[0]; let show = r;
+    if (!told) {
+      if (!u) why = T.notSafeText;
+      else if (u === r || (catching && u.slice(2, 4) === r.slice(2, 4)) || (catching && t.captured && exchange(m, t) >= 2) || (e.kind === 'mate' && after(fen, u).isCheckmate())) ok = true;
+      else if (catching && !t.captured) why = T.noCapture;
+      else {
+        ask(T.checking); const s = await score(after(fen, u).fen()).catch(() => null); await stay(my); const p = s && Math.round(chance(s, me === 'w')), back = catching && t.captured && exchange(at(fen), find(at(fen), u)) <= 0 && takesBack(at(fen), find(at(fen), u));
+        if (s && p <= e.p1 + 8) { ok = true; p1 = Math.min(p, e.p0); } else if (back) { board.arrows([[back, 'you']]); why = T.takeBack(mv(san(fen, u)), mv(san(after(fen, u).fen(), back))); } else if (s?.pv[0]) { board.arrows([[s.pv[0], 'you']]); why = T.youAnswer(mv(san(after(fen, u).fen(), s.pv[0])), wm(p)); } else why = T.stronger;
+      }
+      if (ok) show = u; else if (await wrong(u ? T.wrong : T.notSafe, why) === 'again') continue;
+    }
+    board.show(after(fen, show), { last: show }); board.arrows([[show, 'opp']]); const taken = c.get(show.slice(2, 4));
+    ask(ok ? T.right : T.theirMove, T.drop(mv(san(fen, show)), e.kind === 'mate' ? T.mates : taken ? T.takes(T.piece[taken.type]) : T.best, wm(e.p0), wm(p1)), facts(e), ok ? 'good' : ''); await next(T.playBetter); return ok && first;
+  }
 }
 async function better(e, title, hint = '') {                     // then play something that holds
-  const me = e.fen.split(' ')[1], c = at(e.fen); board.orient(me); board.show(c, { legal: legal(c), side: me }); ask(title, hint); const u = await played(); board.show(after(e.fen, u), { last: u });
-  let ok = e.ok.includes(u); if (!ok && u !== e.mv) { ask(T.checking); ok = await fair(e.fen, u, e.best[0]); }
-  if (!ok) { board.show(c); board.arrows([[u, 'opp'], [e.best[0], 'best']]); }
-  ask(ok ? T.great : u === e.mv ? T.sameMove : T.betterExists, ok ? (u === e.best[0] ? T.strongest : T.good(mv(san(e.fen, e.best[0])))) : T.bestWas(mv(san(e.fen, e.best[0]))), facts(e), ok ? 'good' : 'bad'); await next(T.next); return ok;
+  const my = session, me = e.fen.split(' ')[1], c = at(e.fen), best = e.best[0]; board.orient(me);
+  for (let first = true; ; first = false) {
+    board.show(c, { legal: legal(c), side: me }); ask(title, hint); const u = await played(first ? [] : [[T.showAnswer, 'show']]);
+    let act = u;
+    if (u !== 'show') {
+      board.show(after(e.fen, u), { last: u }); let j = null, ok = e.ok.includes(u);
+      if (!ok && u !== e.mv) { ask(T.checking); j = await judge(e.fen, u, best); await stay(my); ok = !!j?.ok || after(e.fen, u).isCheckmate(); }
+      if (ok) { ask(T.great, u === best ? T.strongest : T.good(mv(san(e.fen, best))), facts(e), 'good'); await next(T.next); return first; }
+      const mine = u === e.mv, name = mv(san(e.fen, u));
+      if (!mine && !j) act = await wrong(T.notSure, T.notSureText);
+      else { const x = mine ? await explained(e.fen, u, e.best, { pv: e.reply, mate: e.kind === 'mate' ? (me === 'w' ? -1 : 1) * (+e.why || 2) : null }, e.kind === 'missed' && e.why === 'mate') : await explained(e.fen, u, e.best, j.a, j.mate); act = await wrong(T.mistake(name), `${x.text} ${mine ? T.fell(wm(e.p0), wm(e.p1)) : T.falls(wm(j.pb), wm(j.pu))}`, mine ? `${T.sameMove} ${facts(e)}` : '', x.follow); }
+      if (act === 'again') continue;
+    }
+    board.show(c); board.arrows([[best, 'best']]); ask(T.answer, T.bestWas(mv(san(e.fen, best))), facts(e)); await next(T.next); return false;
+  }
 }
-async function puzzle([id, fen, line]) {
-  const m = line.split(' '), c = at(fen), me = fen.split(' ')[1] === 'w' ? 'b' : 'w'; board.orient(me); board.show(c, { instant: true }); await new Promise(f => setTimeout(f, 400)); let ok = true, f = after(fen, m[0]).fen(); board.show(at(f), { last: m[0] });
-  for (let i = 1; i < m.length; i += 2) { const p = at(f); board.show(p, { legal: legal(p), side: me, last: m[i - 1] }); ask(T.winHere, T.puzzleNote); const u = await played(); if (u !== m[i] && !after(f, u).isCheckmate()) { ok = false; board.arrows([[u, 'opp'], [m[i], 'best']]); ask(T.wrong, T.solution(mv(san(f, m[i]))), '', 'bad'); await next(T.next); return ok; } f = after(f, u).fen(); board.show(at(f), { last: u }); if (m[i + 1]) { await new Promise(r => setTimeout(r, 450)); f = after(f, m[i + 1]).fen(); } }
+async function puzzle([id, fen, moves]) {
+  const my = session, m = moves.split(' '), c = at(fen), side = white(fen) ? 'b' : 'w'; board.orient(side); board.show(c, { instant: true }); await pause(400); await stay(my); let ok = true, f = after(fen, m[0]).fen(); board.show(at(f), { last: m[0] });
+  const end = m.reduce((x, u) => after(x, u).fen(), fen), mates = at(end).isCheckmate();
+  for (let i = 1; i < m.length; i += 2) for (let first = true; ; first = false) {
+    const p = at(f); board.show(p, { legal: legal(p), side, last: m[i - 1] }); ask(i > 1 ? T.goOn : mates ? T.mateHere : T.winHere, T.puzzleNote); const u = await played(first ? [] : [[T.showAnswer, 'show']]);
+    if (u === m[i] || (u !== 'show' && after(f, u).isCheckmate())) { f = after(f, u).fen(); board.show(at(f), { last: u }); if (m[i + 1]) { await pause(450); await stay(my); f = after(f, m[i + 1]).fen(); } break; }
+    ok = false; let act = u;
+    if (u !== 'show') { board.show(after(f, u), { last: u }); ask(T.checking); const j = await judge(f, u, m[i]); await stay(my); const x = j && await explained(f, u, m.slice(i), j.a, mates); act = await wrong(T.wrong, x ? x.text + (j.pb - j.pu > 2 ? ' ' + T.falls(wm(j.pb), wm(j.pu)) : '') : T.notSolution, '', x?.follow); }
+    if (act === 'again') continue;
+    board.show(p); board.arrows([[m[i], 'best']]); ask(T.answer, T.solution(mv(san(f, m[i])))); await next(T.next); return false;
+  }
   ask(T.right, T.puzzleDone, '', 'good'); await next(T.next); return ok;
 }
 async function solve(x) {
