@@ -1,6 +1,6 @@
 // Everything about a player stays on their device: games analysed here, training progress, and the key that opens
 // what the server prepared for them. Nobody else's results are ever loaded.
-import { addGame, keyOf } from './core.js';
+import { addGame, keyOf, SPEEDS } from './core.js';
 import { newKey, publicOf, idOf, isKey, isPub, seal, unseal, b64, un64 } from './crypto.js';
 export const DAY = 86400000, STEPS = [0, 1, 3, 7, 16, 35];
 const opening = new Promise((ok, no) => { const r = indexedDB.open('trainer', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }).catch(() => null), memory = new Map();
@@ -20,6 +20,11 @@ export async function wipe(p) { await erase('db:' + p.key); await erase('progres
 export async function openDb(p) {
   const db = { games: [], errors: [], safe: [], parts: [], full: false, ...(await read('db:' + p.key, {})) }; db.start = p.start; delete db.state;
   if (!onGitHub && !db.seeded) { const s = await json(`data/seed/${p.key}.json`, null); if (s) { const e = {}, q = {}; for (const x of s.errors) (e[x.g] ||= []).push(x); for (const x of s.safe) q[x.g] = x; for (const g of s.games) if (!db.games.some(y => y.id === g.id)) addGame(db, { game: g, errors: e[g.id] || [], safe: q[g.id] }); db.full = db.seeded = true; db.updated ||= s.updated; } }
+  if (!db.games.length) for (const o of players()) {              // same person, other time control: reuse what is already analysed here
+    if (o.key === p.key || !same(o.cc, p.cc) || !same(o.li, p.li)) continue; const d = await read('db:' + o.key, null), have = new Set(db.games.map(g => g.id)); if (!d?.games) continue;
+    const E = {}, S = {}; for (const e of d.errors) (E[e.g] ||= []).push(e); for (const x of d.safe) S[x.g] = x;
+    for (const g of d.games) { const speed = g.speed || o.speed; if (!have.has(g.id) && (p.speed === 'all' || p.speed === speed)) addGame(db, { game: { ...g, speed }, errors: E[g.id] || [], safe: S[g.id] }); }
+  }
   return db;
 }
 export const saveDb = (p, db) => { const { start, ...rest } = db; return write('db:' + p.key, rest); };
@@ -48,7 +53,7 @@ const base = () => location.origin + location.pathname, hash = k => { const m = 
 export const siteLink = base;
 export const privateLink = p => `${base()}#me=${b64(new TextEncoder().encode(JSON.stringify({ name: p.name, cc: p.cc, li: p.li, speed: p.speed, start: p.start, secret: p.secret })))}`;
 export const requestLink = p => `${base()}#add=${[p.cc && 'cc:' + p.cc, p.li && 'li:' + p.li, p.speed, 'k:' + publicOf(p.secret)].filter(Boolean).join(',')}`;
-const okPlayer = p => { const n = /^[\w-]{2,30}$/; return (p.cc || p.li) && (!p.cc || n.test(p.cc)) && (!p.li || n.test(p.li)) && ['blitz', 'rapid', 'bullet'].includes(p.speed); };
+const okPlayer = p => { const n = /^[\w-]{2,30}$/; return (p.cc || p.li) && (!p.cc || n.test(p.cc)) && (!p.li || n.test(p.li)) && SPEEDS.includes(p.speed); };
 export function readPrivate() { const h = hash('me'); if (!h) return null; clean(); try { const p = JSON.parse(new TextDecoder().decode(un64(h))); return okPlayer(p) && isKey(p.secret) ? { name: String(p.name || p.cc || p.li).slice(0, 30), cc: p.cc, li: p.li, speed: p.speed, start: +p.start || undefined, secret: p.secret } : null; } catch { return null; } }
 export function readRequest() { const h = hash('add'); if (!h) return null; clean(); const p = { speed: '' }; for (const x of h.split(',')) { const i = x.indexOf(':'), k = x.slice(0, i), v = x.slice(i + 1); if (i < 0) p.speed = x; else if (k === 'k') p.pub = v; else if (k === 'cc' || k === 'li') p[k] = v; } return okPlayer(p) && isPub(p.pub || '') ? p : null; }
 

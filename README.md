@@ -1,15 +1,14 @@
-<div dir="rtl">
+# One Mistake
 
-# خطأ واحد
+A chess trainer that works on one mistake at a time. Enter your Chess.com or Lichess username and it analyses your games with Stockfish, shows the mistake that costs you the most, trains you on positions from your own games until it happens less in your real games, then moves to the next one.
 
-مدرب شطرنج، ونتيجة كل لاعب له وحده. تكتب اسمك في Chess.com أو Lichess، فيحلل مبارياتك بـ Stockfish، ويطلع لك أكثر غلطة تخسّرك، ويدربك عليها لين تقل في مبارياتك الفعلية، ثم ينتقل للي بعدها.
+- **Private:** each player's results are shown only to them. There is no ranking and no public page.
+- **Every time control:** all types together by default, or only bullet, blitz, rapid, classical or daily. Switch in Account.
+- **Languages:** English by default, Arabic as an option in Account. All text is in `text.js`.
+- **On your device:** anyone's games are analysed in their own browser when they open the site, and the results stay there.
+- **Update every 12 hours** (01:23 and 13:23 UTC): optional for each person. GitHub analyses their games and stores the result encrypted (ECDH P-256, then AES-256-GCM). The key is on their device, so the server can write but not read. Only the account name is visible, in `data/members.json`.
+- **Turning it on for a friend:** they press "Ask for it" in Account and send you the link. You open it and press "Turn it on".
+- **How mistakes are sorted:** all the rules are in `core.js`, and the same file runs on the server and on devices.
+- **Running it locally:** `python3 -m http.server`, then open `localhost:8000`.
 
-- **أي لاعب:** يتحلل على جهازه وقت ما يفتح الموقع، ونتيجته ما تطلع من جهازه.
-- **التحديث كل 12 ساعة** (04:23 و16:23 بتوقيت الرياض): اختياري لكل شخص. GitHub يحلل مبارياته ويحفظ النتيجة مشفّرة (ECDH P-256 ثم AES-256-GCM). المفتاح في جهاز صاحبها، والسيرفر يكتب وما يقدر يقرأ. اللي يبان في `data/members.json` هو اسم الحساب فقط.
-- **تشغيله لصديق:** من «حسابي» يضغط «اطلب تشغيله» ويرسل لك الرابط، وتفتحه أنت وتضغط «شغّله له».
-- **قواعد التصنيف:** كلها في `core.js`، ونفس الملف يشتغل على السيرفر وعلى الأجهزة.
-- **التشغيل على جهازك:** `python3 -m http.server` ثم افتح `localhost:8000`.
-
-المحرك: Stockfish (GPLv3). الألغاز: قاعدة Lichess المفتوحة (CC0). القطع: Colin M.L. Burnett.
-
-</div>
+Engine: Stockfish (GPLv3). Puzzles: the open Lichess database (CC0). Pieces: Colin M.L. Burnett.

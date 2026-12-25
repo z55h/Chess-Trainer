@@ -1,5 +1,5 @@
 // Opens instantly and works offline: files come from the cache, analysis data from the network when there is one.
-const NAME = 'trainer-3', FILES = ['./', 'index.html', 'app.js', 'core.js', 'board.js', 'store.js', 'crypto.js', 'data/puzzles.json', 'vendor/chess.js', 'vendor/pieces.js', 'engine/stockfish-19-lite-single.js', 'engine/stockfish-19-lite-single.wasm'];
+const NAME = 'trainer-5', FILES = ['./', 'index.html', 'app.js', 'text.js', 'core.js', 'board.js', 'store.js', 'crypto.js', 'data/puzzles.json', 'vendor/chess.js', 'vendor/pieces.js', 'engine/stockfish-19-lite-single.js', 'engine/stockfish-19-lite-single.wasm'];
 self.addEventListener('install', e => e.waitUntil(caches.open(NAME).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== NAME).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

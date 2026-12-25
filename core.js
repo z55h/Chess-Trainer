@@ -172,7 +172,8 @@ export class Engine {
 }
 
 // ---------- players and games ----------
-export const SPEEDS = ['blitz', 'rapid', 'bullet'];
+export const SPEEDS = ['all', 'bullet', 'blitz', 'rapid', 'classical', 'daily'];
+const LICHESS = { all: 'ultraBullet,bullet,blitz,rapid,classical,correspondence', daily: 'correspondence' };   // chess.com calls it daily, Lichess correspondence
 export const goodName = u => /^[\w-]{2,30}$/.test(u);
 export const keyOf = p => `${p.cc ? 'cc-' + p.cc : 'li-' + p.li}${p.speed === 'blitz' ? '' : '-' + p.speed}`.toLowerCase();
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', same = (a, b) => (a || '').toLowerCase() === (b || '').toLowerCase();
@@ -183,35 +184,35 @@ export async function findPlayer(site, user, get = fetch) {
   const r = await get(site === 'cc' ? `https://api.chess.com/pub/player/${user.toLowerCase()}` : `https://lichess.org/api/user/${user}`);
   if (r.status === 404 || r.status === 410) return null; if (!r.ok) throw new Error(site + ' ' + r.status);
   const d = await r.json(), out = {}; if (d.disabled || d.closed) return null;
-  if (site === 'li') { for (const s of SPEEDS) if (d.perfs?.[s]?.games) out[s] = { rating: d.perfs[s].rating, games: d.perfs[s].games }; return { name: d.username, speeds: out }; }
+  if (site === 'li') { for (const s of SPEEDS.slice(1)) { const x = d.perfs?.[s === 'daily' ? 'correspondence' : s]; if (x?.games) out[s] = { rating: x.rating, games: x.games }; } return { name: d.username, speeds: out }; }
   const st = await (await get(`https://api.chess.com/pub/player/${user.toLowerCase()}/stats`)).json();
-  for (const s of SPEEDS) { const x = st['chess_' + s]; if (x?.last) out[s] = { rating: x.last.rating, games: x.record.win + x.record.loss + x.record.draw, last: x.last.date }; }
+  for (const s of SPEEDS.slice(1)) { const x = st['chess_' + s]; if (x?.last) out[s] = { rating: x.last.rating, games: x.record.win + x.record.loss + x.record.draw, last: x.last.date }; }
   return { name: d.url?.split('/').pop() || d.username, speeds: out };
 }
 // newest first, at most `max`, only games after `since`
-export async function chesscomGames(user, { since = 0, speed = 'blitz', max = 100, get = fetch } = {}) {
+export async function chesscomGames(user, { since = 0, speed = 'all', max = 100, get = fetch } = {}) {
   const r = await get(`https://api.chess.com/pub/player/${user.toLowerCase()}/games/archives`); if (!r.ok) throw new Error('cc ' + r.status);
   const out = [], from = new Date(since * 1000).toISOString().slice(0, 7).replace('-', '/');
   for (const url of (await r.json()).archives.reverse().slice(0, 12)) {
     if (url.slice(-7) < from || out.length >= max) break;
     for (const g of (await (await get(url)).json()).games.reverse()) {
       if (out.length >= max || g.end_time <= since) break;
-      if (g.time_class !== speed || g.rules !== 'chess' || !g.pgn || (g.initial_setup && g.initial_setup !== START)) continue;
+      if ((speed !== 'all' && g.time_class !== speed) || g.rules !== 'chess' || !g.pgn || (g.initial_setup && g.initial_setup !== START)) continue;
       const c = new Chess(); try { c.loadPgn(g.pgn); } catch { continue; }
       const white = same(g.white.username, user), a = white ? g.white : g.black, b = white ? g.black : g.white;
-      const clock = [...g.pgn.matchAll(/%clk (\d+):(\d+):([\d.]+)/g)].map(m => +m[1] * 3600 + +m[2] * 60 + +m[3]), [init, inc] = g.time_control.split('+').map(Number);
-      out.push({ id: 'cc' + g.url.split('/').pop(), url: g.url, t: g.end_time, me: white ? 'w' : 'b', my: a.rating, opp: b.rating, res: a.result === 'win' ? 'W' : b.result === 'win' ? 'L' : 'D', how: a.result === 'win' ? b.result : a.result, init, inc: inc || 0, moves: moveList(c), clock });
+      const daily = g.time_class === 'daily', clock = daily ? [] : [...g.pgn.matchAll(/%clk (\d+):(\d+):([\d.]+)/g)].map(m => +m[1] * 3600 + +m[2] * 60 + +m[3]), [init, inc] = daily ? [null, 0] : g.time_control.split('+').map(Number);
+      out.push({ id: 'cc' + g.url.split('/').pop(), url: g.url, t: g.end_time, speed: g.time_class, me: white ? 'w' : 'b', my: a.rating, opp: b.rating, res: a.result === 'win' ? 'W' : b.result === 'win' ? 'L' : 'D', how: a.result === 'win' ? b.result : a.result, init, inc: inc || 0, moves: moveList(c), clock });
     }
   }
   return out;
 }
-export async function lichessGames(user, { since = 0, speed = 'blitz', max = 100, get = fetch } = {}) {
-  const r = await get(`https://lichess.org/api/games/user/${user}?perfType=${speed}&clocks=true&max=${max}${since ? `&since=${since * 1000 + 1000}` : ''}`, { headers: { Accept: 'application/x-ndjson' } }); if (!r.ok) throw new Error('li ' + r.status);
+export async function lichessGames(user, { since = 0, speed = 'all', max = 100, get = fetch } = {}) {
+  const r = await get(`https://lichess.org/api/games/user/${user}?perfType=${LICHESS[speed] || speed}&clocks=true&max=${max}${since ? `&since=${since * 1000 + 1000}` : ''}`, { headers: { Accept: 'application/x-ndjson' } }); if (!r.ok) throw new Error('li ' + r.status);
   const out = [];
   for (const l of (await r.text()).split('\n')) {
-    if (!l) continue; const g = JSON.parse(l); if (g.variant !== 'standard' || !g.moves || !g.clock) continue;
+    if (!l) continue; const g = JSON.parse(l); if (g.variant !== 'standard' || !g.moves) continue;
     const c = new Chess(), white = same(g.players.white.user?.name, user), P = g.players, a = white ? P.white : P.black, b = white ? P.black : P.white; for (const s of g.moves.split(' ')) c.move(s);
-    out.push({ id: 'li' + g.id, url: 'https://lichess.org/' + g.id, t: Math.floor(g.createdAt / 1000), me: white ? 'w' : 'b', my: a.rating, opp: b.rating, res: !g.winner ? 'D' : (g.winner === 'white') === white ? 'W' : 'L', how: g.status, init: g.clock.initial, inc: g.clock.increment, moves: moveList(c), clock: (g.clocks || []).map(x => x / 100) });
+    out.push({ id: 'li' + g.id, url: 'https://lichess.org/' + g.id, t: Math.floor(g.createdAt / 1000), speed: g.speed === 'correspondence' ? 'daily' : g.speed === 'ultraBullet' ? 'bullet' : g.speed, me: white ? 'w' : 'b', my: a.rating, opp: b.rating, res: !g.winner ? 'D' : (g.winner === 'white') === white ? 'W' : 'L', how: g.status, init: g.clock?.initial ?? null, inc: g.clock?.increment ?? 0, moves: moveList(c), clock: (g.clocks || []).map(x => x / 100) });
   }
   return out;
 }
