@@ -1,6 +1,6 @@
 import { Chess } from './vendor/chess.js';
 import { Board } from './board.js';
-import { Engine, KINDS, WINDOW, ENOUGH, SURE, SPEEDS, rates, plan, rival, find, exchange, explain, poisoned, takesBack, chance, goodName, findPlayer, missing, lastOf, analyseGame, keyOf, versus, fensOf, openingOf, unpack } from './core.js';
+import { Engine, KINDS, WINDOW, ENOUGH, SURE, SPEEDS, rates, plan, rival, find, exchange, explain, poisoned, takesBack, chance, goodName, findPlayer, missing, lastOf, analyseGame, keyOf, versus, fensOf, openingOf, unpack, wide, LEAST, MOST, USUAL } from './core.js';
 import * as store from './store.js';
 import { T, dress, switchLang } from './text.js';
 import * as study from './study.js';
@@ -16,18 +16,21 @@ dress();
 
 // ---------- engines on this device, loaded only when needed ----------
 const boot = () => new Promise((ok, no) => { const w = new Worker('engine/stockfish-19-lite-single.js'), e = new Engine(s => w.postMessage(s)); w.onmessage = m => String(m.data).split('\n').forEach(l => e.line(l.trim())); w.onerror = () => no(new Error('engine')); e.quit = () => w.terminate(); e.start(16).then(() => ok(e)); });
+const HANDS = (c => Math.max(1, Math.min(c > 8 ? 12 : 6, c - 2)))(navigator.hardwareConcurrency || 4);      // how many games at a time
 let one; const local = () => (one ??= boot().catch(e => { one = null; throw e; }));
 
 // ---------- home: one player's mistake ----------
+// once: look at only the latest so many games, until the page is left. Nothing about it is kept.
+let once = null; const cur = () => (once ? { ...db, games: db.games.slice(-once), start: undefined, full: true, wide: Infinity } : db);
 const peek = new Board($('peekBoard'), () => {}); let peekItem;
 function home() {
-  const s = plan(db), f = s.focus, vs = versus(db); $('start-train').hidden = !f; for (const e of document.querySelectorAll('[data-full]')) e.hidden = !f;
+  const db = cur(), s = plan(db), f = s.focus, vs = versus(db); $('nOnce').hidden = $('nEnd').hidden = !once || !!job; if (once) $('nOnce').textContent = once === Infinity ? T.nOnceAll(db.games.length) : T.nOnce(db.games.length); $('start-train').hidden = !f; for (const e of document.querySelectorAll('[data-full]')) e.hidden = !f;
   if (!f) { $('fName').textContent = T.wait; $('fWhat').textContent = T.waitText(ENOUGH); $('fLead').textContent = ''; $('peek').hidden = $('fTie').hidden = true; return; }
   $('fLead').textContent = T.lead;
-  const kind = f.kind, last = rates(db, WINDOW), now = last.of[kind].rate, all = rates(db, 400), since = db.games.length - f.at;
+  const kind = f.kind, last = rates(db, WINDOW), now = last.of[kind].rate, all = rates(db, wide(db)), since = db.games.length - f.at;
   $('fName').textContent = KIND[kind][0]; $('fWhat').textContent = KIND[kind][1]; const tie = db.games.length >= SURE && rival(db, f, s.done); $('fTie').hidden = !tie; $('fTie').textContent = tie ? T.tie(KIND[tie][0]) : ''; $('fNow').textContent = n2(now); $('fFoe').hidden = !vs; if (vs) $('fFoe').innerHTML = T.fFoe(mv(n2(vs.of[kind].me)), mv(n2(vs.of[kind].foe)), vs.n); $('fSpan').textContent = T.span(last.games);
   $('fBar').style.width = Math.max(2, Math.min(100, (f.base - now) / (f.base - f.goal) * 100)) + '%'; $('fBase').innerHTML = T.base(mv(n2(f.base))); $('fGoal').innerHTML = T.goal(mv(n2(f.goal)));
-  if (!job) $('status').textContent = db.games.length < SURE ? T.early(db.games.length, SURE) : since >= WINDOW ? T.reach : T.left(WINDOW - since);
+  if (!job) $('status').textContent = once ? '' : db.games.length < SURE ? T.early(db.games.length, SURE) : since >= WINDOW ? T.reach : T.left(WINDOW - since);
   const mine = db.errors.filter(e => e.kind === kind && e.p0 >= 50 && e.p0 - e.p1 >= 20 && e.why !== 'exchange' && e.reply.length).sort((a, b) => a.t - b.t).slice(-12); peekItem = mine[new Date().getDate() % mine.length];
   if (peekItem) { const e = peekItem, c = after(e.fen, e.mv); peek.orient(e.fen.split(' ')[1]); peek.show(c, { instant: true }); peek.arrows([[e.mv, 'you'], [e.reply[0], 'opp']]); $('peekText').innerHTML = T.peek(when(e.t), mv(san(e.fen, e.mv)), mv(san(c.fen(), e.reply[0])), wm(e.p0), wm(e.p1)); }
   $('peek').hidden = !peekItem;
@@ -41,7 +44,7 @@ function home() {
 }
 const [near, far] = T.dir === 'ltr' ? ['start', 'end'] : ['end', 'start'];
 let drawn; function chart(kind, goal) {
-  const g = db.games, hit = new Map(); for (const e of db.errors) if (e.kind === kind) hit.set(e.g, (hit.get(e.g) || 0) + 1);
+  const db = cur(), g = db.games, hit = new Map(); for (const e of db.errors) if (e.kind === kind) hit.set(e.g, (hit.get(e.g) || 0) + 1);
   const y = []; let sum = 0; g.forEach((x, i) => { sum += hit.get(x.id) || 0; if (i >= WINDOW) sum -= hit.get(g[i - WINDOW].id) || 0; if (i >= WINDOW - 1) y.push(sum / WINDOW); });
   if (y.length < 2) return; const a = y[0], b = y.at(-1), change = (b - a) / a;
   $('cTitle').textContent = T[Math.abs(change) < .12 ? 'flat' : change < 0 ? 'down' : 'up'](n2(a), n2(b));
@@ -51,17 +54,19 @@ let drawn; function chart(kind, goal) {
 new ResizeObserver(() => drawn?.()).observe($('chart'));
 
 // ---------- "analyse now": fetch this player's new games and score them here, several at a time ----------
-const say = t => $('status').textContent = t, scanText = n => $('scan').textContent = n ? T.scanNew(n) : T.scan;
-async function look() { const p = me, l = (await missing(p, { have: new Set(db.games.map(g => g.id)), full: db.full, last: lastOf(db.games) })).games; if (p === me && !job) scanText(l.length); return l; }
-async function scan() {
-  if (job) return; const my = job = Date.now(), p = me, d = db, first = !d.full; $('scan').disabled = true; const pool = [];
+const say = t => $('status').textContent = t, scanText = n => $('scan').textContent = job ? T.stopScan : n ? T.scanNew(n) : T.scan;
+async function look(n) { const p = me, l = (await missing(p, { have: new Set(db.games.map(g => g.id)), full: db.full && !n, last: lastOf(db.games) }, { first: n || USUAL })).games; if (p === me && !job) scanText(l.length); return l; }
+const narrow = (n, d) => n && d.games.length && (d.games.length > n || d.games.length > 400);      // does this choice show something the usual page would not?
+async function scan(n) {
+  if (job) return; const my = job = Date.now(), p = me, d = db, want = n || d.want || null, first = !d.full || !!want; if (want) { d.want = want; await store.saveDb(p, d); } $('nOnce').hidden = $('nEnd').hidden = true; scanText(0); $('nOpen').hidden = true; countBox(false); const pool = []; let awake = null;
   try {
-    say(T.fetching); const todo = await look(); if (!todo.length) { d.full = true; await store.saveDb(p, d); say(d.games.length ? T.none(when(d.games.at(-1).t)) : T.empty(p.speed === 'all' ? '' : SPEED[p.speed])); return; }
-    const total = todo.length; let done = 0, bad = 0, next = 0; $('runBox').hidden = false; $('run').style.width = '0'; say(T.working(games(total)));
-    const work = async e => { while (next < total && job === my) { const r = await analyseGame(todo[next++], e, { quick: 20000, deep: 150000 }); if (job !== my) return; store.addLocal(d, r); d.updated = Math.floor(Date.now() / 1000); bad += r.errors.length; done++; $('run').style.width = done / total * 100 + '%'; say(T.progress(done, total, first)); if (done % 5 === 0 || done === total) { await store.saveDb(p, d); if (me === p && !$('home').hidden) home(); } } };
-    const n = Math.min(total, 6, Math.max(1, (navigator.hardwareConcurrency || 4) - 2)); await Promise.all(Array.from({ length: n }, async () => { const e = await boot(); pool.push(e); await work(e); }));
-    if (job !== my) return; d.full = true; await store.saveDb(p, d); scanText(0); job = 0; if (me === p && !$('home').hidden) home(); const k = plan(d).focus?.kind; say(T.finished(games(total), T.mistakes(bad), k && KIND[k][0]));
-  } catch (x) { say(x.message === 'engine' ? T.noEngine : T.noSites); } finally { pool.forEach(e => e.quit()); if (job === my || !job) { job = 0; $('scan').disabled = false; $('runBox').hidden = true; } }
+    say(T.fetching); const todo = await look(want); if (!todo.length) { d.full = true; delete d.want; await store.saveDb(p, d); if (narrow(n, d)) { job = 0; once = n; home(); return; } say(d.games.length ? T.none(when(d.games.at(-1).t)) : T.empty(p.speed === 'all' ? '' : SPEED[p.speed])); return; }
+    const total = todo.length, began = Date.now(); let done = 0, bad = 0, next = 0; $('runBox').hidden = false; $('run').style.width = '0'; say(T.working(games(total))); if (total > 20) awake = await navigator.wakeLock?.request('screen').catch(() => null);      // a sleeping phone stops the engine
+    const work = async e => { while (next < total && job === my) { const r = await analyseGame(todo[next++], e, { quick: 20000, deep: 150000 }); if (job !== my) return; store.addLocal(d, r); d.updated = Math.floor(Date.now() / 1000); bad += r.errors.length; done++; $('run').style.width = done / total * 100 + '%'; say(T.progress(done, total, first)); if (done % Math.max(5, Math.round(d.games.length / 40)) === 0 || done === total) { await store.saveDb(p, d); if (me === p && !$('home').hidden) home(); } } };
+    await Promise.all(Array.from({ length: Math.min(total, HANDS) }, async () => { const e = await boot(); pool.push(e); await work(e); }));
+    if (job !== my) return; if (total >= 10) try { localStorage.setItem('ct.pace', ((Date.now() - began) / 1000 / total).toFixed(2)); } catch { /* ignore */ }
+    d.full = true; delete d.want; await store.saveDb(p, d); scanText(0); job = 0; if (me === p && narrow(n, d)) once = n; if (me === p && !$('home').hidden) home(); const k = plan(me === p ? cur() : d).focus?.kind; say(T.finished(games(total), T.mistakes(bad), k && KIND[k][0]));
+  } catch (x) { say(x.message === 'engine' ? T.noEngine : T.noSites); } finally { pool.forEach(e => e.quit()); awake?.release?.().catch(() => {}); if (job === my || !job) { job = 0; scanText(0); $('nOpen').hidden = false; $('runBox').hidden = true; } }
   if (me === p) catchUp().catch(() => {});
 }
 // quietly afterwards: the moves of older games, and the same count of mistakes for the people on the other side of the board
@@ -183,6 +188,7 @@ async function solve(x) {
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const due = (list, id) => { const now = Date.now(), C = store.progress.cards; return [...list.filter(x => C[id(x)]?.due <= now).sort((a, b) => C[id(a)].due - C[id(b)].due), ...shuffle(list.filter(x => !C[id(x)]).sort((a, b) => (b.t / 86400 + (b.p0 - b.p1) / 4 || 0) - (a.t / 86400 + (a.p0 - a.p1) / 4 || 0)).slice(0, 40)), ...shuffle(list.filter(x => C[id(x)]?.due > now))]; };
 function build(kind) {
+  const list = cur(), seen = once && new Set(list.games.map(g => g.id)), db = { errors: list.errors.filter(e => !seen || seen.has(e.g)), safe: list.safe.filter(e => !seen || seen.has(e.g)) };
   const own = due(db.errors.filter(e => e.kind === kind && e.p0 >= 30), e => e.id).map(e => ({ id: e.id, err: e }));
   if (kind === 'capture') return shuffle([...own.slice(0, 7), ...due(db.safe, s => s.id).slice(0, 3).map(s => ({ id: s.id, safe: s }))]);
   const pz = { missed: ['free', 'fork', 'pin', 'discovered', 'trap'], mate: ['mate'] }[kind];
@@ -238,13 +244,24 @@ async function check() {
   const l = SPEEDS.filter(q => speeds[q]); if (!l.length) return tell(T.noGames);
   const total = l.reduce((a, q) => a + speeds[q].reduce((x, y) => x + y[1].games, 0), 0); found = { name: names.cc || names.li, ...(names.cc && { cc: names.cc }), ...(names.li && { li: names.li }), speed: 'all' }; tell('');
   $('form').hidden = true; $('confirm').hidden = false; $('knownBox').hidden = true; $('cfText').innerHTML = T.found(mv(found.name));
-  const draw = () => { $('speeds').innerHTML = ['all', ...l].map(q => `<button type="button" data-q="${q}" aria-pressed="${q === found.speed}">${SPEED[q]}<small>${q === 'all' ? games(total) : speeds[q].map(([s, v]) => `${s} ${mv(v.rating)}`).join('<br>')}</small></button>`).join(''); }; draw(); $('speeds').onclick = e => { const b = e.target.closest('button'); if (b) { found.speed = b.dataset.q; draw(); } }; $('begin').focus();
+  const draw = () => { $('speeds').innerHTML = ['all', ...l].map(q => `<button type="button" data-q="${q}" aria-pressed="${q === found.speed}">${SPEED[q]}<small>${q === 'all' ? games(total) : speeds[q].map(([s, v]) => `${s} ${mv(v.rating)}`).join('<br>')}</small></button>`).join(''); }; draw(); $('speeds').onclick = e => { const b = e.target.closest('button'); if (b) { found.speed = b.dataset.q; draw(); many(); } };
+  amount = USUAL; const many = () => { const have = found.speed === 'all' ? total : speeds[found.speed].reduce((x, y) => x + y[1].games, 0); counts($('n0'), amount, n => { amount = n; many(); }, have); $('n0Text').textContent = minutes(Math.min(amount, have)); }; many(); $('begin').focus();
 }
+// how many games this time: ready numbers, or one you type. Used once and not kept.
+let amount = USUAL; const minutes = n => { let pace = 0; try { pace = +localStorage.getItem('ct.pace'); } catch { /* ignore */ } pace ||= 6 / HANDS; const m = Math.round(n * pace / 60); return m < 90 ? T.nTime(m) : T.nHours((m / 60).toFixed(1).replace('.0', '')); };
+function counts(el, now, pick, have = Infinity) {
+  const list = [50, 100, 200, 500, 1000].filter(n => n < have), whole = now >= have || now === Infinity, own = !whole && !list.includes(now);
+  el.innerHTML = [...list.map(n => [n, n, !whole && n === now]), [Infinity, T.nAll(have), whole]].map(([n, l, on]) => `<button type="button" class="alt" data-n="${n}" aria-pressed="${on}">${l}</button>`).join('') + `<input type="number" inputmode="numeric" min="${LEAST}" max="${MOST}" placeholder="${T.nOther}" aria-label="${T.nOther}" value="${own ? now : ''}">`;
+  el.onclick = e => { const b = e.target.closest('button'); if (b) pick(+b.dataset.n); }; el.querySelector('input').onchange = e => { const v = Math.round(+e.target.value); if (e.target.value !== '' && Number.isFinite(v)) pick(Math.max(LEAST, Math.min(MOST, v))); };
+}
+let sizes = {}; async function sizeOf(p) { if (sizes[p.key]) return sizes[p.key]; let n = 0; for (const [k, u] of [['cc', p.cc], ['li', p.li]]) if (u) { const r = await findPlayer(k, u); for (const [q, v] of Object.entries(r?.speeds || {})) if (p.speed === 'all' || p.speed === q) n += v.games; } return (sizes[p.key] = n); }
+function countBox(show) { $('nBox').hidden = !show; $('nOpen').setAttribute('aria-expanded', !!show); if (!show) return; const p = me, have = sizes[p.key] || Infinity, n = Math.min(amount, have), add = n - db.games.length; counts($('n1'), amount, n => { amount = n; countBox(true); }, have); $('n1Text').textContent = n === Infinity ? '' : add > 0 ? minutes(add) : T.nReady; $('nGo').textContent = amount >= have || amount === Infinity ? T.nGoAll : T.nGo(amount);
+  if (!sizes[p.key]) sizeOf(p).then(n => n && me === p && !$('nBox').hidden && countBox(true)).catch(() => {}); }
 let auto = { on: false };
-async function open(p, show = 'home') {
-  job = 0; scanText(0); $('scan').disabled = false; $('runBox').hidden = true; say(''); me = await store.remember(p); db = await store.openDb(me); await store.openProgress(me); auto = { on: false }; $('whoName').innerHTML = `${mv(me.name)}${T.comma}${SPEED[me.speed]}`; view(show); const mine = me;
+async function open(p, show = 'home', n = null) {
+  once = null; countBox(false); job = 0; scanText(0); $('nOpen').hidden = false; $('runBox').hidden = true; say(''); me = await store.remember(p); db = await store.openDb(me); await store.openProgress(me); auto = { on: false }; $('whoName').innerHTML = `${mv(me.name)}${T.comma}${SPEED[me.speed]}`; view(show); const mine = me;
   auto = await store.pull(me, db).catch(() => ({ on: false })); if (me !== mine) return; if (auto.added && !$('home').hidden) home(); if (!$('me').hidden) account();
-  if (!db.full) scan(); else { look().catch(() => {}); catchUp().catch(() => {}); } sync().then(r => r === 'ok' && me === mine && !$('home').hidden && home()).catch(() => {});
+  if (n || !db.full || db.want) scan(n); else { look().catch(() => {}); catchUp().catch(() => {}); } sync().then(r => r === 'ok' && me === mine && !$('home').hidden && home()).catch(() => {});
 }
 
 // ---------- my account ----------
@@ -260,12 +277,13 @@ async function share(text, url, out, msg, secret) { if (!secret) try { if (navig
 const RESULT = { denied: T.denied, net: T.net, busy: T.busy };
 
 // ---------- wiring ----------
-$('form').onsubmit = e => { e.preventDefault(); check(); }; $('begin').onclick = () => found && open(found); $('redo').onclick = () => startPage();
+$('form').onsubmit = e => { e.preventDefault(); check(); }; $('begin').onclick = () => found && open(found, 'home', amount); $('nOpen').onclick = () => { const show = $('nBox').hidden; if (show) amount = USUAL; countBox(show); };
+$('nGo').onclick = () => { const n = amount; countBox(false); once = null; job = 0; home(); scan(n); }; $('nEnd').onclick = () => { once = null; home(); }; $('redo').onclick = () => startPage();
 $('change').onclick = () => startPage(); $('types').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.q !== me.speed) open({ name: me.name, ...(me.cc && { cc: me.cc }), ...(me.li && { li: me.li }), speed: b.dataset.q }); }; $('toMe').onclick = () => view('me'); $('toHome').onclick = () => view('home'); $('toGames').onclick = () => view('games'); $('toOpen').onclick = () => view('openings');
 $('gPick').onclick = e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.k; shown = 30; gamesPage(); } }; $('gMore').onclick = () => { shown += 50; gamesPage(); }; $('gList').onclick = e => { const b = e.target.closest('[data-g]'); if (b) study.openGame(db.games.find(g => g.id === b.dataset.g)); };
 $('gGo').onclick = () => { if (!study.openText($('gPaste').value)) $('gMsg').textContent = T.gBad; }; $('gEmpty').onclick = () => study.openEmpty();
 $('oPick').onclick = e => { const b = e.target.closest('button'); if (b) { side = b.dataset.k; openings(); } }; $('oList').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.g) return study.openGame(db.games.find(g => g.id === b.dataset.g)); train(null, due(openings.of[b.dataset.fam], x => x.id).slice(0, 10).map(x => ({ id: x.id, err: x })), 'openings'); };
-$('start-train').onclick = () => train(plan(db).focus.kind); $('scan').onclick = scan; $('quit').onclick = $('back').onclick = () => view(ret); $('again').onclick = () => train(current);
+$('start-train').onclick = () => train(plan(cur()).focus.kind); $('scan').onclick = async () => { if (!job) { once = null; return scan(); } const d = db, p = me; job = 0; delete d.want; if (d.games.length) d.full = true; await store.saveDb(p, d); if (me !== p) return; scanText(0); $('nOpen').hidden = false; $('runBox').hidden = true; home(); if (!d.games.length) say(T.stopped); }; $('quit').onclick = $('back').onclick = () => view(ret); $('again').onclick = () => train(current);
 $('peek').onclick = () => train(peekItem.kind, [{ id: peekItem.id, err: peekItem }]);
 $('queue').onclick = e => { const b = e.target.closest('button'); if (b) train(b.dataset.k); };
 $('recent').onclick = e => { const b = e.target.closest('[data-e]'), o = e.target.closest('[data-g]'); if (o) return study.openGame(db.games.find(g => g.id === o.dataset.g)); if (b) { const x = db.errors.find(x => x.id === b.dataset.e); train(x.kind, [{ id: x.id, err: x }]); } };

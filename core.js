@@ -230,7 +230,7 @@ export async function findPlayer(site, user, get = fetch) {
 export async function chesscomGames(user, { since = 0, speed = 'all', max = 100, get = fetch } = {}) {
   const r = await get(`https://api.chess.com/pub/player/${user.toLowerCase()}/games/archives`); if (!r.ok) throw new Error('cc ' + r.status);
   const out = [], from = new Date(since * 1000).toISOString().slice(0, 7).replace('-', '/');
-  for (const url of (await r.json()).archives.reverse().slice(0, 12)) {
+  for (const url of (await r.json()).archives.reverse()) {
     if (url.slice(-7) < from || out.length >= max) break;
     for (const g of (await (await get(url)).json()).games.reverse()) {
       if (out.length >= max || g.end_time <= since) break;
@@ -244,7 +244,7 @@ export async function chesscomGames(user, { since = 0, speed = 'all', max = 100,
   return out;
 }
 export async function lichessGames(user, { since = 0, speed = 'all', max = 100, get = fetch } = {}) {
-  const r = await get(`https://lichess.org/api/games/user/${user}?perfType=${LICHESS[speed] || speed}&clocks=true&max=${max}${since ? `&since=${since * 1000 + 1000}` : ''}`, { headers: { Accept: 'application/x-ndjson' } }); if (!r.ok) throw new Error('li ' + r.status);
+  const r = await get(`https://lichess.org/api/games/user/${user}?perfType=${LICHESS[speed] || speed}&clocks=true${max < 1e6 ? '&max=' + max : ''}${since ? `&since=${since * 1000 + 1000}` : ''}`, { headers: { Accept: 'application/x-ndjson' } }); if (!r.ok) throw new Error('li ' + r.status);
   const out = [];
   for (const l of (await r.text()).split('\n')) {
     if (!l) continue; const g = JSON.parse(l); if (g.variant !== 'standard' || !g.moves) continue;
@@ -253,6 +253,10 @@ export async function lichessGames(user, { since = 0, speed = 'all', max = 100, 
   }
   return out;
 }
+// how many of the latest games to analyse at once: at least, the most one can type, and when nothing was chosen. Infinity: all of them.
+export const LEAST = 20, MOST = 9999, USUAL = 100;
+// how many of the latest games the choice of a mistake looks back on
+export const wide = db => db.wide || 400;
 // games of this player that are not in `have` yet. The first time (not `full`): the latest `first` games.
 export async function missing(p, { have, full, last = {} }, { first = 100, get = fetch } = {}) {
   const jobs = [], since = s => (full ? last[s] || 0 : 0);
@@ -295,7 +299,7 @@ export async function movesOf(p, g, get = fetch) {
   const x = (await r.json()).games.find(x => 'cc' + x.url.split('/').pop() === g.id); if (!x) return null; const c = new Chess(); c.loadPgn(x.pgn); return moveList(c);
 }
 // you against the people you played, over the same games: how often each mistake happens to both
-export function versus(db, last = 400) {
+export function versus(db, last = wide(db)) {
   const G = db.games.filter(g => g.f).slice(-last), n = G.length; if (n < 30) return null; const mine = new Map(G.map(g => [g.id, {}])); for (const e of db.errors) { const x = mine.get(e.g); if (x) x[e.kind] = (x[e.kind] || 0) + 1; }
   const of = {}; for (const k of KINDS) { const d = G.map(g => (mine.get(g.id)[k] || 0) - (g.f[k]?.[0] || 0)), m = d.reduce((a, b) => a + b, 0) / n, se = Math.sqrt(d.reduce((a, b) => a + (b - m) ** 2, 0) / n / (n - 1)); of[k] = { me: G.reduce((a, g) => a + (mine.get(g.id)[k] || 0), 0) / n, foe: G.reduce((a, g) => a + (g.f[k]?.[0] || 0), 0) / n, z: se ? m / se : 0 }; }
   return { n, of };
@@ -328,7 +332,7 @@ export function plan(db) {
   for (const e of db.errors) { const i = at.get(e.g); if (i) { N[e.kind][i]++; C[e.kind][i] += e.p0 - e.p1; } }
   for (const k of KINDS) for (let i = 1; i <= n; i++) { N[k][i] += N[k][i - 1]; C[k][i] += C[k][i - 1]; }
   const per = (A, a, b) => (A[b] - A[a]) / (b - a), two = x => +x.toFixed(2);
-  const pick = j => { const a = Math.max(0, j - 400), k = KINDS.filter(k => N[k][j] > N[k][a] && !out.done.some(d => d.kind === k)).sort((x, y) => per(C[y], a, j) - per(C[x], a, j))[0]; if (!k) return null; const base = two(per(N[k], a, j)); return { kind: k, at: j, base, goal: two(base / 2) }; };
+  const pick = j => { const a = Math.max(0, j - wide(db)), k = KINDS.filter(k => N[k][j] > N[k][a] && !out.done.some(d => d.kind === k)).sort((x, y) => per(C[y], a, j) - per(C[x], a, j))[0]; if (!k) return null; const base = two(per(N[k], a, j)); return { kind: k, at: j, base, goal: two(base / 2) }; };
   let i = G.findIndex(g => g.t > (db.start ?? Infinity)); if (i < 0) i = n; i = Math.min(n, Math.max(i, ENOUGH)); out.focus = pick(i);
   for (let j = i + 1; j <= n; j++) {
     const a = Math.max(0, j - WINDOW); out.done = out.done.filter(d => per(N[d.kind], a, j) <= d.base * .8);      // it came back
@@ -338,7 +342,7 @@ export function plan(db) {
 }
 // The next mistake in line, when it costs so nearly the same that the games behind the choice cannot tell them apart.
 export function rival(db, f, done = []) {
-  const G = db.games.slice(Math.max(0, f.at - 400), f.at), n = G.length, at = new Map(G.map((g, i) => [g.id, i])), C = {}; for (const k of KINDS) C[k] = new Float64Array(n);
+  const G = db.games.slice(Math.max(0, f.at - wide(db)), f.at), n = G.length, at = new Map(G.map((g, i) => [g.id, i])), C = {}; for (const k of KINDS) C[k] = new Float64Array(n);
   for (const e of db.errors) { const i = at.get(e.g); if (i != null) C[e.kind][i] += e.p0 - e.p1; }
   const sum = a => a.reduce((x, y) => x + y, 0), k = KINDS.filter(k => k !== f.kind && !done.some(d => d.kind === k)).sort((x, y) => sum(C[y]) - sum(C[x]))[0]; if (!k || !sum(C[k])) return null;
   const d = C[f.kind].map((x, i) => x - C[k][i]), m = sum(d) / n, se = Math.sqrt(sum(d.map(x => (x - m) ** 2)) / n / Math.max(1, n - 1)); return m < se ? k : null;

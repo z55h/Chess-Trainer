@@ -46,6 +46,7 @@ form{display:grid;gap:14px;margin-top:22px}label{display:grid;gap:6px;font-weigh
 form input{font:600 18px Plex,sans-serif;min-height:52px;padding:10px 16px;border:0;border-radius:10px;background:#fff;color:#101a24;direction:ltr;text-align:left;width:100%}form input::placeholder{color:#5e7285;font-weight:400}
 form .go button,.pickSpeed button,#known button{background:#fff;color:#103a68}
 #startMsg{min-height:1.6em}
+.count{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}.count button{min-height:44px;padding:8px 16px;font-size:16px;color:#fff!important}.count [aria-pressed=true]{background:#fff!important;color:#103a68!important;box-shadow:none}.count input{font:600 16px Plex,sans-serif;width:104px;min-height:44px;padding:8px 12px;border-radius:10px;border:1.5px solid #fff;background:transparent;color:#fff;direction:ltr;text-align:center}.count input::placeholder{color:#fff;opacity:.85;font-weight:400}
 .pickSpeed{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}.pickSpeed button{flex:1 1 130px;display:grid;gap:4px;justify-items:center}.pickSpeed small{font-weight:400;font-size:15px}.pickSpeed [aria-pressed=false]{background:#ffffff24;color:#fff}
 #known{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}#known button{min-height:44px;padding:8px 16px;font-size:16px;background:#ffffff24;color:#fff}
 @media(max-width:760px){#start{align-items:start}#start .in{grid-template-columns:minmax(0,1fr)}#start .pic{max-width:300px}}
@@ -60,7 +61,7 @@ form .go button,.pickSpeed button,#known button{background:#fff;color:#103a68}
       <p style="margin:0" data-t="startNote">One is enough, and no password is needed. Your results are only shown to you.</p>
       <div class="go" style="margin-top:4px"><button id="check" data-t="go">Continue</button></div>
     </form>
-    <div id="confirm" hidden><p id="cfText"></p><div class="pickSpeed" id="speeds"></div><div class="go"><button id="begin" style="background:#fff;color:#103a68" data-t="begin">Analyse my games</button><button class="alt" id="redo" type="button" data-t="redo">Change name</button></div></div>
+    <div id="confirm" hidden><p id="cfText"></p><div class="pickSpeed" id="speeds"></div><p data-t="nTitle">How many games?</p><div class="count" id="n0"></div><p id="n0Text" style="font-size:15px;margin-top:8px"></p><div class="go"><button id="begin" style="background:#fff;color:#103a68" data-t="begin">Analyse my games</button><button class="alt" id="redo" type="button" data-t="redo">Change name</button></div></div>
     <p id="startMsg" role="status"></p>
     <div id="knownBox" hidden><p data-t="known">On this device:</p><div id="known"></div></div>
     <button class="link" data-lang type="button" style="color:#fff;text-decoration:underline;text-underline-offset:5px"></button>
@@ -96,6 +97,9 @@ form .go button,.pickSpeed button,#known button{background:#fff;color:#103a68}
     <div class="track" data-full><i id="fBar"></i></div>
     <div class="ends" data-full><span id="fBase"></span><span id="fGoal"></span></div>
     <div class="go"><button id="start-train" data-t="train">Start training</button><button id="scan" class="alt" data-t="scan">Analyse now</button></div>
+    <button class="link" id="nOpen" aria-expanded="false" aria-controls="nBox" data-t="nOpen" style="color:#fff;text-decoration:underline;text-underline-offset:5px;margin-top:6px">Choose how many games</button>
+    <div id="nBox" hidden><div class="count" id="n1"></div><p id="n1Text" style="font-size:15px;margin:8px 0 0"></p><div class="go" style="margin-top:12px"><button id="nGo"></button></div></div>
+    <p id="nOnce" hidden></p><button class="link" id="nEnd" hidden data-t="nEnd" style="color:#fff;text-decoration:underline;text-underline-offset:5px">Back to all my games</button>
     <div class="track" id="runBox" hidden><i id="run" style="width:0"></i></div>
     <p id="status" role="status"></p>
     <p id="fTie" hidden></p>

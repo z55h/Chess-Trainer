@@ -8,6 +8,7 @@ A chess trainer that works on one mistake at a time. Enter your Chess.com or Lic
 - **Openings:** your results and early mistakes in each opening you play, with a drill for each.
 - **You and your opponents:** the same mistakes are counted for the people you played, so you can see what sets you apart at your own level.
 - **Every time control:** all types together by default, or only bullet, blitz, rapid, classical or daily. Switch in Account.
+- **As many games as you like:** the first screen and the main page let you analyse the last 50, 100, any number, or every game in the account. It is a one-time choice and changes no setting.
 - **Languages:** English by default, Arabic as an option in Account. All text is in `text.js`.
 - **On your device:** anyone's games are analysed in their own browser when they open the site, and the results stay there.
 - **Update every 12 hours** (01:23 and 13:23 UTC): optional for each person. GitHub analyses their games and stores the result encrypted (ECDH P-256, then AES-256-GCM). The key is on their device, so the server can write but not read. Only the account name is visible, in `data/members.json`.
