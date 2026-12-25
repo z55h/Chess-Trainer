@@ -98,7 +98,7 @@ export default {
     try {
       const url = new URL(req.url), name = `${req.method} ${url.pathname}`, run = Object.hasOwn(ROUTES, name) && ROUTES[name]; need(run, 404, 'nothing here'); need(+(req.headers.get('content-length') || 0) <= LIMIT.box, 413, 'big');
       const go = async () => run(req, env, OPEN.includes(name) ? null : await who(req, env), url); let out;
-      try { out = await go(); } catch (e) { if (name !== 'POST /begin' || !/no such table/.test(e.message)) throw e; await env.DB.batch(TABLES.map(t => env.DB.prepare(t))); out = await go(); }
+      try { out = await go(); } catch (e) { if (!/no such table/.test(e.message)) throw e; await env.DB.batch(TABLES.map(t => env.DB.prepare(t))); out = await go(); }
       return out instanceof Response ? reply(out.body, 200, 'text/plain') : reply(JSON.stringify(out));
     } catch (e) { const s = e instanceof Bad ? e.status : e instanceof SyntaxError ? 400 : 500; if (s === 500) console.error(e.message); return reply(JSON.stringify({ error: s === 500 ? 'try again' : e.message }), s); }
   },

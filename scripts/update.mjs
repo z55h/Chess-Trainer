@@ -11,7 +11,8 @@ const get = async (u, o = {}) => { for (let i = 0; ; i++) { const r = await fetc
 const site = process.env.ORIGIN || `https://${process.env.GITHUB_REPOSITORY_OWNER}.github.io`.toLowerCase();
 const pass = async () => process.env.PASS || (await (await fetch(`${process.env.ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encodeURIComponent(site)}`, { headers: { Authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN } })).json()).value;
 const call = async (method, path, body) => { for (let i = 0; ; i++) { const r = await fetch(server + path, { method, body, headers: { Authorization: 'Bearer ' + await pass() } }).catch(e => ({ ok: false, status: 0 })); if (r.ok || i > 2 || [401, 403, 404, 413].includes(r.status)) { if (!r.ok) throw new Error('server ' + r.status); return r.json(); } await new Promise(f => setTimeout(f, 5000)); } };
-const pool = [], jobs = (await call('GET', '/jobs')).jobs.map(j => ({ ...j, ix: { part: 0, full: false, last: {}, ...JSON.parse(j.state || '{}') } })).filter(m => isPub(m.pub) && (m.cc || m.li) && (!m.cc || goodName(m.cc)) && (!m.li || goodName(m.li)) && SPEEDS.includes(m.speed));
+const all = await call('GET', '/jobs').catch(e => { console.log(e.message); process.exit(0); });      // the site is still published when the accounts server is away
+const pool = [], jobs = all.jobs.map(j => ({ ...j, ix: { part: 0, full: false, last: {}, ...JSON.parse(j.state || '{}') } })).filter(m => isPub(m.pub) && (m.cc || m.li) && (!m.cc || goodName(m.cc)) && (!m.li || goodName(m.li)) && SPEEDS.includes(m.speed));
 jobs.sort((a, b) => a.ix.full - b.ix.full || (a.ix.updated || 0) - (b.ix.updated || 0)); let k = 0;
 for (const p of jobs) {
   if (Date.now() > stop) break; const ix = p.ix, have = new Set(ix.ids || []), n = ++k, to = `/job?user=${p.user}&id=${p.id}`; let todo;
