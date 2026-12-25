@@ -9,7 +9,7 @@ const read = async (k, d) => { try { return (await tx('readonly', s => s.get(k))
 const small = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } } };
 const json = (u, d) => fetch(u, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : d)).catch(() => d), same = (a, b) => (a || '').toLowerCase() === (b || '').toLowerCase();
 const host = /^([\w-]+)\.github\.io$/.exec(location.hostname), repo = host ? `${host[1]}/${location.pathname.split('/')[1] || host[0]}` : null;
-export const onGitHub = !!repo;
+export const onGitHub = !!repo, sourceLink = repo && `https://github.com/${repo}`;
 
 // ----- players used on this device -----
 export let progress = { cards: {}, days: {} }; let who;

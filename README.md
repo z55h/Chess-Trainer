@@ -9,6 +9,38 @@ A chess trainer that works on one mistake at a time. Enter your Chess.com or Lic
 - **Update every 12 hours** (01:23 and 13:23 UTC): optional for each person. GitHub analyses their games and stores the result encrypted (ECDH P-256, then AES-256-GCM). The key is on their device, so the server can write but not read. Only the account name is visible, in `data/members.json`.
 - **Turning it on for a friend:** they press "Ask for it" in Account and send you the link. You open it and press "Turn it on".
 - **How mistakes are sorted:** all the rules are in `core.js`, and the same file runs on the server and on devices.
-- **Running it locally:** `python3 -m http.server`, then open `localhost:8000`.
 
-Engine: Stockfish (GPLv3). Puzzles: the open Lichess database (CC0). Pieces: Colin M.L. Burnett.
+## Run your own copy
+
+1. Fork this repository.
+2. If `data/members.json` is not `[]`, set it to `[]`, and delete the folders `data/u` and `data/progress`. They belong to the people using the original.
+3. In Settings, open Pages and set the source to GitHub Actions.
+4. In the Actions tab, enable workflows and run "Analyse new games" once. Your site opens at `https://<your-name>.github.io/<repository>/`.
+
+There is no build step and nothing to install. To try it on your computer, run `python3 -m http.server` in the folder and open `localhost:8000`.
+
+## Where things are
+
+| File | What it does |
+| --- | --- |
+| `core.js` | Gets games, finds mistakes, names them, picks which one to work on, and explains wrong moves |
+| `app.js`, `index.html` | The pages and the training |
+| `text.js` | Every word on the site, in English and Arabic |
+| `store.js`, `crypto.js` | What is kept on the device, encryption, and private links |
+| `scripts/update.mjs` | The 12-hour update that runs on GitHub |
+
+## Licence
+
+The code is free software under the [GNU GPL v3 or later](LICENSE). You may use it, change it and share it. If you share a changed version, share its source under the same licence.
+
+It includes work by others, each under its own licence:
+
+| Part | By | Licence |
+| --- | --- | --- |
+| `engine/` | [Stockfish.js](https://github.com/nmrugg/stockfish.js), based on [Stockfish](https://github.com/official-stockfish/Stockfish) | GPL v3 |
+| `vendor/chess.js` | [chess.js](https://github.com/jhlywa/chess.js) | BSD 2-Clause |
+| `vendor/pieces.js` | Piece drawings by Colin M.L. Burnett | GPL v2+ |
+| `data/puzzles.json` | The [Lichess puzzle database](https://database.lichess.org/) | CC0 |
+| `fonts/` | Alexandria and IBM Plex Sans Arabic | SIL OFL 1.1 |
+
+This project is not affiliated with Chess.com or Lichess.

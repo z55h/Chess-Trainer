@@ -237,6 +237,7 @@ $('invite').onclick = () => (store.onGitHub ? share(T.inviteShare, store.siteLin
 addEventListener('keydown', e => { if (!$('train').hidden && (e.key === 'Enter' || e.key === ' ') && e.target === document.body) { e.preventDefault(); $('act').querySelector('button:not(.alt)')?.click(); } });
 $('openSync').onclick = () => { $('syncForm').hidden = $('syncSave').hidden = !store.onGitHub; $('syncText').textContent = store.onGitHub ? (token() ? T.ownerOn : T.ownerOff) : T.autoNeeds; $('syncMsg').textContent = ''; $('syncBox').showModal(); };
 for (const b of document.querySelectorAll('[data-lang]')) { b.textContent = T.other; b.onclick = switchLang; }
+if (store.sourceLink) { $('source').href = store.sourceLink; $('source').hidden = false; }
 $('syncClose').onclick = () => $('syncBox').close();
 $('syncSave').onclick = async () => { const v = $('token').value.trim(); if (v) store.setToken(v); $('token').value = ''; if (!token()) return $('syncMsg').textContent = T.pasteFirst; $('syncMsg').textContent = T.testing; const r = await store.checkToken().catch(() => 'net'); if (r === 'denied') store.setToken(''); $('syncMsg').textContent = r === 'ok' ? T.connected : r === 'denied' ? T.tokenBad : RESULT[r]; account(); };
 { const b = new Board($('startBoard'), () => {}); b.show(new Chess('rnbqkb1r/pppp1ppp/5n2/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3'), { instant: true }); b.arrows([['d1h5', 'you'], ['f6h5', 'opp']]); }

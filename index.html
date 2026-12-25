@@ -24,7 +24,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Plex,system-ui
 h1,h2,.big{font-family:Alx,Plex,sans-serif;font-weight:700;line-height:1.25;margin:0}
 button,a.btn{font:600 17px/1.2 Plex,sans-serif;min-height:48px;padding:12px 22px;border:0;border-radius:10px;background:var(--ink);color:var(--bg);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
 button.alt{background:transparent;color:inherit;box-shadow:inset 0 0 0 1.5px currentColor}
-button.link{background:none;color:var(--link);padding:8px 4px;min-height:44px;font-size:16px}
+button.link,a.link{background:none;color:var(--link);padding:8px 4px;min-height:44px;font-size:16px}
 button:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:3px solid #f2b233;outline-offset:2px}
 bdi{unicode-bidi:isolate;direction:ltr}
@@ -132,7 +132,7 @@ form .go button,.pickSpeed button,#known button{background:#fff;color:#103a68}
 <section class="sec"><div class="in"><h2 data-t="secondTitle">Your second device</h2><p data-t="secondText">Open your private link on the other device to get the same account there.</p><p class="soft" data-t="secondNote">Do not send it to anyone. Whoever opens it sees your results.</p><div class="act"><button id="mine" data-t="mine">Copy my private link</button></div><p id="mineMsg" role="status" class="soft"></p></div></section>
 <section class="sec tint"><div class="in"><h2 data-t="friendTitle">Know someone who plays?</h2><p data-t="friendText">Send them the site. They enter their own name, and only they see their results.</p><div class="act"><button id="invite" data-t="invite">Send the site to a friend</button></div><p id="inviteMsg" role="status" class="soft"></p></div></section>
 <section class="sec"><div class="in"><h2 data-t="langTitle">Language</h2><div class="act"><button class="alt" data-lang type="button"></button></div></div></section>
-<section class="sec tint"><div class="in"><div class="act" style="margin-top:0"><button class="link" id="wipe" data-t="wipe">Delete my data from this device</button><button class="link" id="openSync" data-t="owner">For the site owner</button></div></div></section>
+<section class="sec tint"><div class="in"><div class="act" style="margin-top:0"><button class="link" id="wipe" data-t="wipe">Delete my data from this device</button><button class="link" id="openSync" data-t="owner">For the site owner</button><a class="btn link" id="source" target="_blank" rel="noopener" data-t="source" hidden>Source code on GitHub</a></div></div></section>
 </main>
 <main id="train" hidden>
 <style>
