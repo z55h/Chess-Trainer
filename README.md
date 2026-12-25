@@ -8,19 +8,26 @@ A chess trainer that works on one mistake at a time. Enter your Chess.com or Lic
 - **Openings:** your results and early mistakes in each opening you play, with a drill for each.
 - **You and your opponents:** the same mistakes are counted for the people you played, so you can see what sets you apart at your own level.
 - **Every time control:** all types together by default, or only bullet, blitz, rapid, classical or daily. Switch in Account.
-- **As many games as you like:** the first screen and the main page let you analyse the last 50, 100, any number, or every game in the account. It is a one-time choice and changes no setting.
+- **As many games as you like:** the first screen and the main page let you analyse the last 50, 100, any number, or every game in the account. It is a one-time choice that changes no setting, and each result is kept under "Saved results".
 - **Languages:** English by default, Arabic as an option in Account. All text is in `text.js`.
-- **On your device:** anyone's games are analysed in their own browser when they open the site, and the results stay there.
-- **Update every 12 hours** (01:23 and 13:23 UTC): optional for each person. GitHub analyses their games and stores the result encrypted (ECDH P-256, then AES-256-GCM). The key is on their device, so the server can write but not read. Only the account name is visible, in `data/members.json`.
-- **Turning it on for a friend:** they press "Ask for it" in Account and send you the link. You open it and press "Turn it on".
+- **Accounts without a password:** a passkey (face, fingerprint or device PIN) opens your account, and your results follow you to every device. You can also use the site without an account. Then everything stays on that device.
+- **Locked before it is saved:** results are encrypted on your device (AES-256-GCM). The key comes with your passkey, and a recovery code is the spare. The server keeps boxes it cannot open.
+- **Update every 12 hours** (01:23 and 13:23 UTC): on for accounts, and you can turn it off. GitHub analyses your new games and seals the result for you (ECDH P-256, then AES-256-GCM). For this the server does know your chess username.
 - **How mistakes are sorted:** all the rules are in `core.js`, and the same file runs on the server and on devices.
 
 ## Run your own copy
 
-1. Fork this repository.
-2. If `data/members.json` is not `[]`, set it to `[]`, and delete the folders `data/u` and `data/progress`. They belong to the people using the original.
-3. In Settings, open Pages and set the source to GitHub Actions.
-4. In the Actions tab, enable workflows and run "Analyse new games" once. Your site opens at `https://<your-name>.github.io/<repository>/`.
+1. Fork this repository and set `SERVER` in `config.js` to `''`. The site then works without accounts, with everything kept on each device.
+2. In Settings, open Pages and set the source to GitHub Actions.
+3. In the Actions tab, enable workflows and run "Analyse new games" once. Your site opens at `https://<your-name>.github.io/<repository>/`.
+
+### Accounts
+
+Accounts need a small server, and the free plan of Cloudflare Workers is enough.
+
+1. In `server/wrangler.jsonc`, set `ORIGIN` to your site's address without a path, `RPID` to the same without `https://`, and `REPO` to `<your-name>/<repository>`.
+2. In the `server` folder, run `npx wrangler deploy`. It creates the database, and the tables are made on first use.
+3. Put the address it prints in `config.js`.
 
 There is no build step and nothing to install. To try it on your computer, run `python3 -m http.server` in the folder and open `localhost:8000`.
 
@@ -32,7 +39,8 @@ There is no build step and nothing to install. To try it on your computer, run `
 | `app.js`, `index.html` | The pages and the training |
 | `study.js`, `live.js` | The analysis page and the engine that keeps going deeper |
 | `text.js` | Every word on the site, in English and Arabic |
-| `store.js`, `crypto.js` | What is kept on the device, encryption, and private links |
+| `store.js`, `account.js`, `crypto.js` | What is kept on the device and in the account, passkeys, and encryption |
+| `server/worker.js` | The accounts server |
 | `scripts/update.mjs` | The 12-hour update that runs on GitHub, much deeper than a phone |
 | `scripts/openings.mjs` | Builds `data/openings.json` |
 

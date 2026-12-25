@@ -1,0 +1,7 @@
+{
+  "name": "one-mistake",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "vars": { "ORIGIN": "https://z55h.github.io", "RPID": "z55h.github.io", "REPO": "z55h/Chess-Trainer" },
+  "d1_databases": [{ "binding": "DB", "database_name": "one-mistake" }]
+}

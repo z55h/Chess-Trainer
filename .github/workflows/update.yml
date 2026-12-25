@@ -5,11 +5,11 @@ on:
   workflow_dispatch:               # the "Run workflow" button
   push:
     branches: [main]
-    paths-ignore: ['data/progress/**', 'README.md']
+    paths-ignore: ['README.md', 'server/**']
 permissions:
-  contents: write
+  contents: read
   pages: write
-  id-token: write
+  id-token: write                  # signs in to Pages and to the accounts server
 concurrency:
   group: update
   cancel-in-progress: false
@@ -51,13 +51,6 @@ jobs:
           SUM
       - name: Fetch and analyse new games
         run: node scripts/update.mjs
-      - name: Save the results
-        run: |
-          git config user.name "chess-trainer"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A data/u
-          git commit -m "Update" || exit 0
-          git pull --rebase && git push
       - name: Prepare the site
         run: |
           mkdir _site

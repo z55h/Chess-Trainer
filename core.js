@@ -290,7 +290,7 @@ export async function analyseGame(g, engine, { quick = 30000, deep = 100000, onM
     errors.push({ id: g.id + '-' + k, g: g.id, t: g.t, ply: k, fen: fens[k], mv: g.moves[k], best: a2.pv.slice(0, 6), reply: b2.pv.slice(0, 6), p0: Math.round(p0), p1: Math.round(p1), ...kind, left: left == null ? null : Math.round(left), spent: left == null || prev == null ? null : +Math.max(0, prev - left + g.inc).toFixed(1), ok: await engine.good(fens[k], deep) });
   }
   const { moves, clock, init, inc, ...keep } = g, ev = []; let v = 20; for (let k = 0; k < fens.length; k++) { if (seen[k]) v = seen[k].over && seen[k].mate != null ? Math.sign(seen[k].mate) * 9999 : pack(seen[k]); ev.push(v); }
-  return { game: { ...keep, ...(mine && { n }), m: moves.join(' '), ev, ...(foe && { f }) }, errors, safe: safe && { id: g.id + '-safe', g: g.id, t: g.t, ...safe } };
+  return { game: { ...keep, d: Math.round(deep / 1000), ...(mine && { n }), m: moves.join(' '), ev, ...(foe && { f }) }, errors, safe: safe && { id: g.id + '-safe', g: g.id, t: g.t, ...safe } };
 }
 // the moves of one game we only have the result of
 export async function movesOf(p, g, get = fetch) {
