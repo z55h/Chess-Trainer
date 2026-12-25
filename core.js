@@ -278,3 +278,10 @@ export function plan(db) {
   }
   return out;
 }
+// The next mistake in line, when it costs so nearly the same that the games behind the choice cannot tell them apart.
+export function rival(db, f, done = []) {
+  const G = db.games.slice(Math.max(0, f.at - 400), f.at), n = G.length, at = new Map(G.map((g, i) => [g.id, i])), C = {}; for (const k of KINDS) C[k] = new Float64Array(n);
+  for (const e of db.errors) { const i = at.get(e.g); if (i != null) C[e.kind][i] += e.p0 - e.p1; }
+  const sum = a => a.reduce((x, y) => x + y, 0), k = KINDS.filter(k => k !== f.kind && !done.some(d => d.kind === k)).sort((x, y) => sum(C[y]) - sum(C[x]))[0]; if (!k || !sum(C[k])) return null;
+  const d = C[f.kind].map((x, i) => x - C[k][i]), m = sum(d) / n, se = Math.sqrt(sum(d.map(x => (x - m) ** 2)) / n / Math.max(1, n - 1)); return m < se ? k : null;
+}

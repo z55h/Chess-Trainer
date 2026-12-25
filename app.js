@@ -1,6 +1,6 @@
 import { Chess } from './vendor/chess.js';
 import { Board } from './board.js';
-import { Engine, KINDS, WINDOW, ENOUGH, SURE, SPEEDS, rates, plan, find, exchange, chance, goodName, findPlayer, missing, lastOf, analyseGame, keyOf } from './core.js';
+import { Engine, KINDS, WINDOW, ENOUGH, SURE, SPEEDS, rates, plan, rival, find, exchange, chance, goodName, findPlayer, missing, lastOf, analyseGame, keyOf } from './core.js';
 import * as store from './store.js';
 import { T, dress, switchLang } from './text.js';
 const { answer, sync, token, today } = store;
@@ -21,10 +21,10 @@ let one; const local = () => (one ??= boot().catch(e => { one = null; throw e; }
 const peek = new Board($('peekBoard'), () => {}); let peekItem;
 function home() {
   const s = plan(db), f = s.focus; $('start-train').hidden = !f; for (const e of document.querySelectorAll('[data-full]')) e.hidden = !f;
-  if (!f) { $('fName').textContent = T.wait; $('fWhat').textContent = T.waitText(ENOUGH); $('fLead').textContent = ''; $('peek').hidden = true; return; }
+  if (!f) { $('fName').textContent = T.wait; $('fWhat').textContent = T.waitText(ENOUGH); $('fLead').textContent = ''; $('peek').hidden = $('fTie').hidden = true; return; }
   $('fLead').textContent = T.lead;
   const kind = f.kind, last = rates(db, WINDOW), now = last.of[kind].rate, all = rates(db, 400), since = db.games.length - f.at;
-  $('fName').textContent = KIND[kind][0]; $('fWhat').textContent = KIND[kind][1]; $('fNow').textContent = n2(now); $('fSpan').textContent = T.span(last.games);
+  $('fName').textContent = KIND[kind][0]; $('fWhat').textContent = KIND[kind][1]; const tie = db.games.length >= SURE && rival(db, f, s.done); $('fTie').hidden = !tie; $('fTie').textContent = tie ? T.tie(KIND[tie][0]) : ''; $('fNow').textContent = n2(now); $('fSpan').textContent = T.span(last.games);
   $('fBar').style.width = Math.max(2, Math.min(100, (f.base - now) / (f.base - f.goal) * 100)) + '%'; $('fBase').innerHTML = T.base(mv(n2(f.base))); $('fGoal').innerHTML = T.goal(mv(n2(f.goal)));
   if (!job) $('status').textContent = db.games.length < SURE ? T.early(db.games.length, SURE) : since >= WINDOW ? T.reach : T.left(WINDOW - since);
   const mine = db.errors.filter(e => e.kind === kind && e.p0 >= 50 && e.p0 - e.p1 >= 20 && e.why !== 'exchange' && e.reply.length).sort((a, b) => a.t - b.t).slice(-12); peekItem = mine[new Date().getDate() % mine.length];
