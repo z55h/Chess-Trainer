@@ -180,6 +180,7 @@ export function takesBack(c, m) { c._makeMove(m); let best = null; for (const r 
 // ---------- engine: the same UCI conversation with a native binary or a web worker ----------
 export class Engine {
   constructor(send) { this.send = send; this.wait = null; this.multi = 1; }
+  fail() { this.dead = true; const w = this.wait; this.wait = null; w?.no(new Error('engine')); }
   line(l) {
     const w = this.wait; if (!w) return;
     if (l.startsWith('info ') && l.includes(' pv ') && l.includes(' score ')) {
@@ -188,7 +189,7 @@ export class Engine {
     } else if (l.startsWith('bestmove') && w.kind === 'go') { this.wait = null; w.done(w.best); }
     else if (l === w.kind) { this.wait = null; w.done(); }
   }
-  ask(cmd, kind) { return new Promise(done => { this.wait = { kind, done, best: {} }; this.send(cmd); }); }
+  ask(cmd, kind) { return new Promise((done, no) => { if (this.dead) return no(new Error('engine')); this.wait = { kind, done, no, best: {} }; this.send(cmd); }); }
   async start(hash = 32) { await this.ask('uci', 'uciok'); this.send(`setoption name Hash value ${hash}`); await this.ask('isready', 'readyok'); }
   async raw(fen, nodes, multi) {
     if (multi !== this.multi) { this.send(`setoption name MultiPV value ${multi}`); this.multi = multi; }
@@ -276,7 +277,7 @@ export const pack = s => (s.mate == null ? Math.max(-3000, Math.min(3000, s.cp))
 export const unpack = v => (Math.abs(v) > 9000 ? { cp: null, mate: Math.sign(v) * (10000 - Math.abs(v)) } : { cp: v, mate: null });
 // scores every position, re-checks each suspected mistake deeper, then names it
 // foe: also count the opponent's mistakes, by the same rules, to compare with. mine: false does only that.
-export async function analyseGame(g, engine, { quick = 30000, deep = 100000, onMove, foe = false, mine = true } = {}) {
+export async function analyseGame(g, engine, { quick = 30000, deep = 100000, onMove, foe = false, mine = true, mark = Math.round(deep / 1000) } = {}) {
   const fens = fensOf(g.moves), seen = {}, at = async k => (seen[k] ??= await engine.score(fens[k], quick)), errors = [], f = {}; let safe = null, n = 0, step = 0;
   for (const side of [mine && g.me, foe && other(g.me)]) for (let k = side === 'w' ? 0 : 1; side && k < g.moves.length; k += 2) {
     const own = side === g.me, white = side === 'w'; onMove?.(++step / g.moves.length); if (own) n++;
@@ -290,7 +291,7 @@ export async function analyseGame(g, engine, { quick = 30000, deep = 100000, onM
     errors.push({ id: g.id + '-' + k, g: g.id, t: g.t, ply: k, fen: fens[k], mv: g.moves[k], best: a2.pv.slice(0, 6), reply: b2.pv.slice(0, 6), p0: Math.round(p0), p1: Math.round(p1), ...kind, left: left == null ? null : Math.round(left), spent: left == null || prev == null ? null : +Math.max(0, prev - left + g.inc).toFixed(1), ok: await engine.good(fens[k], deep) });
   }
   const { moves, clock, init, inc, ...keep } = g, ev = []; let v = 20; for (let k = 0; k < fens.length; k++) { if (seen[k]) v = seen[k].over && seen[k].mate != null ? Math.sign(seen[k].mate) * 9999 : pack(seen[k]); ev.push(v); }
-  return { game: { ...keep, d: Math.round(deep / 1000), ...(mine && { n }), m: moves.join(' '), ev, ...(foe && { f }) }, errors, safe: safe && { id: g.id + '-safe', g: g.id, t: g.t, ...safe } };
+  return { game: { ...keep, d: mark, ...(mine && { n }), m: moves.join(' '), ev, ...(foe && { f }) }, errors, safe: safe && { id: g.id + '-safe', g: g.id, t: g.t, ...safe } };
 }
 // the moves of one game we only have the result of
 export async function movesOf(p, g, get = fetch) {

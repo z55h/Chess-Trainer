@@ -3,7 +3,7 @@
 A chess trainer that works on one mistake at a time. Enter your Chess.com or Lichess username and it analyses your games with Stockfish, shows the mistake that costs you the most, trains you on positions from your own games until it happens less in your real games, then moves to the next one.
 
 - **Private:** each player's results are shown only to them. There is no ranking and no public page.
-- **Deep analysis:** open any of your games, or paste a PGN or a FEN. Stockfish 19 keeps going deeper for as long as you stay on a position, on several cores where the browser allows it. The light engine is built in, the full-size one is an optional 94 MB download, and common positions also show the much deeper analysis Lichess shares.
+- **Deep analysis:** open any of your games, or paste a PGN or a FEN. full-size Stockfish 19 keeps going deeper for as long as you stay on a position, on several cores. It is one 94 MB download per device and is used everywhere on the site. A light build stands in while it downloads, and on devices that cannot run it. Common positions also show the much deeper analysis Lichess shares.
 - **Why a move is wrong:** every mistake is explained from the position itself, both in training and in analysis.
 - **Openings:** your results and early mistakes in each opening you play, with a drill for each.
 - **You and your opponents:** the same mistakes are counted for the people you played, so you can see what sets you apart at your own level.
@@ -19,7 +19,7 @@ A chess trainer that works on one mistake at a time. Enter your Chess.com or Lic
 
 1. Fork this repository and set `SERVER` in `config.js` to `''`. The site then works without accounts, with everything kept on each device.
 2. In Settings, open Pages and set the source to GitHub Actions.
-3. In the Actions tab, enable workflows and run "Analyse new games" once. Your site opens at `https://<your-name>.github.io/<repository>/`.
+3. In the Actions tab, enable workflows and run "Publish the site" once. Your site opens at `https://<your-name>.github.io/<repository>/`.
 
 ### Accounts
 

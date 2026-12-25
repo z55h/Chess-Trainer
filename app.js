@@ -5,6 +5,7 @@ import * as store from './store.js';
 import * as A from './account.js';
 import { T, dress, switchLang } from './text.js';
 import * as study from './study.js';
+import * as E from './live.js';
 const { answer, today } = store;
 
 const $ = id => document.getElementById(id), n2 = x => x.toFixed(2), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), mv = s => `<bdi>${esc(s)}</bdi>`;
@@ -16,9 +17,7 @@ let me = null, db = null, puzzles = {}, job = 0;
 dress();
 
 // ---------- engines on this device, loaded only when needed ----------
-const boot = () => new Promise((ok, no) => { const w = new Worker('engine/stockfish-19-lite-single.js'), e = new Engine(s => w.postMessage(s)); w.onmessage = m => String(m.data).split('\n').forEach(l => e.line(l.trim())); w.onerror = () => no(new Error('engine')); e.quit = () => w.terminate(); e.start(16).then(() => ok(e)); });
-const HANDS = (c => Math.max(1, Math.min(c > 8 ? 12 : 6, c - 2)))(navigator.hardwareConcurrency || 4);      // how many games at a time
-let one; const local = () => (one ??= boot().catch(e => { one = null; throw e; }));
+let one = null; const local = () => (one ??= E.single().catch(e => { one = null; throw e; })), free = () => { one?.then(e => e.quit()).catch(() => {}); one = null; line = Promise.resolve(); };      // for training. A phone holds one full engine, so it is let go when another page needs it.
 
 // ---------- home: one player's mistake ----------
 // once: a saved result, which is one stretch of games looked at by itself. Every analysis of a chosen number of games is kept as one.
@@ -66,25 +65,36 @@ new ResizeObserver(() => drawn?.()).observe($('chart'));
 const say = t => $('status').textContent = t, scanText = n => $('scan').textContent = job ? T.stopScan : n ? T.scanNew(n) : T.scan;
 async function look(n) { const p = me, l = (await missing(p, { have: new Set(db.games.map(g => g.id)), full: db.full && !n, last: lastOf(db.games) }, { first: n || USUAL })).games; if (p === me && !job) scanText(l.length); return l; }
 const narrow = (n, d) => n && d.games.length && (d.games.length > n || d.games.length > 400);      // does this choice show something the usual page would not?
+// positions looked at for every move, and again for every suspected mistake. mark: how good this analysis is, so a better one of the same game wins
+const NODES = e => ({ quick: 20000, deep: 150000, mark: e.full ? 300 : 150 });
+// several cores need the page to load once more, the first time. What was asked for is already noted, so it carries on by itself.
+async function isolate() {
+  const sw = navigator.serviceWorker; if (E.threaded() || !sw || !/github\.io$|^localhost$/.test(location.hostname) || sessionStorage.getItem('ct.iso')) return;
+  if (!sw.controller) await Promise.race([new Promise(ok => sw.addEventListener('controllerchange', ok, { once: true })), pause(15000)]); if (!sw.controller) return; sessionStorage.setItem('ct.iso', '1'); location.reload(); await new Promise(() => {});
+}
 async function scan(n) {
-  if (job) return; const my = job = Date.now(), p = me, d = db, want = n || (d.want === 0 ? Infinity : d.want) || null, first = !d.full || !!want; if (want) { d.want = want === Infinity ? 0 : want; await store.saveDb(p, d); } $('nOnce').hidden = $('nEnd').hidden = true; scanText(0); $('nOpen').hidden = true; countBox(false); const pool = []; let awake = null, stopped = false;
+  if (job) return; const my = job = Date.now(), p = me, d = db, want = n || (d.want === 0 ? Infinity : d.want) || null, first = !d.full || !!want; if (want) { d.want = want === Infinity ? 0 : want; await store.saveDb(p, d); } $('nOnce').hidden = $('nEnd').hidden = true; scanText(0); $('nOpen').hidden = true; countBox(false); let pool = [], awake = null, stopped = false; hush(); free(); study.rest();
   try {
     say(T.fetching); const todo = await look(want); if (!todo.length) { d.full = true; delete d.want; await store.saveDb(p, d); if (n && d.games.length) { const id = keep(n); if (narrow(n, d)) { job = 0; show(id); home(); return; } } say(d.games.length ? T.none(when(d.games.at(-1).t)) : T.empty(p.speed === 'all' ? '' : SPEED[p.speed])); return; }
-    const total = todo.length, began = Date.now(); let done = 0, bad = 0, next = 0; $('runBox').hidden = false; $('run').style.width = '0'; say(T.working(games(total))); if (total > 20) awake = await navigator.wakeLock?.request('screen').catch(() => null);      // a sleeping phone stops the engine
-    const work = async e => { while (next < total && job === my) { const r = await analyseGame(todo[next++], e, { quick: 20000, deep: 150000 }); if (job !== my) return; store.addLocal(d, r); d.updated = Math.floor(Date.now() / 1000); bad += r.errors.length; done++; $('run').style.width = done / total * 100 + '%'; say(T.progress(done, total, first)); if (done % Math.max(5, Math.round(d.games.length / 40)) === 0 || done === total) { await store.saveDb(p, d); if (me === p && !$('home').hidden) home(); } } };
-    await Promise.all(Array.from({ length: Math.min(total, HANDS) }, async () => { const e = await boot(); pool.push(e); await work(e); }));
-    if (job !== my) { stopped = true; return; } if (total >= 10) try { localStorage.setItem('ct.pace', ((Date.now() - began) / 1000 / total).toFixed(2)); } catch { /* ignore */ }
+    const total = todo.length; let done = 0, bad = 0, next = 0; $('runBox').hidden = false; $('run').style.width = '0'; say(T.working(games(total))); if (total > 20) awake = await navigator.wakeLock?.request('screen').catch(() => null);      // a sleeping phone stops the engine
+    await isolate(); if (E.strong() && !(await E.haveFull())) { $('useLight').hidden = false; await E.prepare(x => { if (job === my) { $('run').style.width = x * 100 + '%'; say(T.getting(Math.round(x * 100))); } }); $('useLight').hidden = true; if (job !== my) { stopped = true; return; } $('run').style.width = '0'; say(T.working(games(total))); }
+    pool = await E.team(); const start = Date.now(), usual = pool[0];
+    const work = async e => { while (next < total && job === my) { const g = todo[next++]; let r; try { r = await analyseGame(g, e, NODES(e)); } catch (x) { if (!e.full || job !== my) throw x; e.quit(); E.broken(); e = await E.light(); pool.push(e); r = await analyseGame(g, e, NODES(e)); } if (job !== my) return; store.addLocal(d, r); d.updated = Math.floor(Date.now() / 1000); bad += r.errors.length; done++; $('run').style.width = done / total * 100 + '%'; say(T.progress(done, total, first)); if (done % Math.max(5, Math.round(d.games.length / 40)) === 0 || done === total) { await store.saveDb(p, d); if (me === p && !$('home').hidden) home(); } } };
+    await Promise.all(pool.slice().map(work));
+    if (job !== my) { stopped = true; return; } if (total >= 10) E.setPace(usual, (Date.now() - start) / 1000 / total);
     d.full = true; delete d.want; await store.saveDb(p, d); scanText(0); job = 0; if (me === p && want) { const id = keep(want); if (narrow(want, d)) show(id); } if (me === p && !$('home').hidden) home(); const k = plan(me === p ? cur() : d).focus?.kind; say(T.finished(games(total), T.mistakes(bad), k && KIND[k][0]));
-  } catch (x) { say(x.message === 'engine' ? T.noEngine : T.noSites); } finally { pool.forEach(e => e.quit()); awake?.release?.().catch(() => {}); if (job === my || !job) { job = 0; scanText(0); $('nOpen').hidden = false; $('runBox').hidden = true; } if (me === p && !stopped) catchUp().catch(() => {}); }
+  } catch (x) { say(x.message === 'engine' ? T.noEngine : T.noSites); } finally { $('useLight').hidden = true; pool.forEach(e => e.quit()); awake?.release?.().catch(() => {}); if (job === my || !job) { job = 0; scanText(0); $('nOpen').hidden = false; $('runBox').hidden = true; } if (me === p && !stopped) catchUp().catch(() => {}); }
 }
 // quietly afterwards: the moves of older games, and the same count of mistakes for the people on the other side of the board
-let filling = null; async function catchUp() {
-  const p = me, d = db, ok = () => me === p && db === d && !job; if (filling === d || !ok()) return; filling = d; const pool = [];
+let quiet = null; const tried = new WeakSet(), hush = () => { const q = quiet; quiet = null; q?.pool.forEach(e => e.quit()); };
+async function catchUp() {
+  const away = () => !$('study').hidden || !$('train').hidden; if (quiet || job || !db || away()) return; const p = me, d = db, q = quiet = { pool: [] }, ok = () => quiet === q && me === p && db === d && !job;
   try {
-    if (d.games.some(g => !g.m)) { const l = (await missing(p, { have: new Set(), full: false }, { first: Math.max(100, d.games.length) })).games, by = new Map(l.map(g => [g.id, g.moves.join(' ')])); for (const g of d.games) if (!g.m && by.has(g.id)) g.m = by.get(g.id); await store.saveDb(p, d); if (!$('openings').hidden) openings(); }
+    if (d.games.some(g => !g.m) && !tried.has(d)) { tried.add(d); const l = (await missing(p, { have: new Set(), full: false }, { first: Math.max(100, d.games.length) })).games, by = new Map(l.map(g => [g.id, g.moves.join(' ')])); for (const g of d.games) if (!g.m && by.has(g.id)) g.m = by.get(g.id); await store.saveDb(p, d); if (me === p && !$('openings').hidden) openings(); }
     const todo = d.games.slice(-100).filter(g => g.m && !g.f).reverse(), total = todo.length; let done = 0; if (!total || !ok()) return;
-    await Promise.all(Array.from({ length: Math.min(total, 4, Math.max(1, (navigator.hardwareConcurrency || 4) - 3)) }, async () => { const e = await boot(); pool.push(e); while (todo.length && ok()) { if (!$('study').hidden || !$('train').hidden) { await pause(1500); continue; } const g = todo.shift(), r = await analyseGame({ ...g, moves: g.m.split(' ') }, e, { quick: 20000, deep: 100000, mine: false, foe: true }); if (!ok()) return; g.f = r.game.f; if (!g.ev) g.ev = r.game.ev; done++; if (!job && db.games.length >= ENOUGH) say(T.vFill(done, total)); if (done % 10 === 0 || done === total) { await store.saveDb(p, d); if (!$('home').hidden) home(); if (done < total) say(T.vFill(done, total)); } } }));
-  } finally { pool.forEach(e => e.quit()); if (filling === d) filling = null; }
+    const team = await E.team(true); if (!ok()) return team.forEach(e => e.quit()); q.pool = team;
+    await Promise.all(team.map(async e => { while (todo.length && ok()) { const g = todo.shift(), r = await analyseGame({ ...g, moves: g.m.split(' ') }, e, { quick: 20000, deep: 100000, mine: false, foe: true }); if (!ok()) return; g.f = r.game.f; if (!g.ev) g.ev = r.game.ev; done++; if (!job && db.games.length >= ENOUGH) say(T.vFill(done, total)); if (done % 10 === 0 || done === total) { await store.saveDb(p, d); if (!$('home').hidden) home(); if (done < total) say(T.vFill(done, total)); } } }));
+  } finally { q.pool.forEach(e => e.quit()); if (quiet === q) quiet = null; }
 }
 
 // ---------- training ----------
@@ -96,7 +106,7 @@ const played = (extra = []) => new Promise(ok => { const end = v => { move = nul
 const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const facts = e => T.facts(when(e.t), e.left != null && mv(clock(e.left)), e.spent != null && mv(e.spent));
 const pause = ms => new Promise(f => setTimeout(f, ms)), stay = my => (my === session ? null : new Promise(() => {}));   // stops here if the player left meanwhile
-let line = Promise.resolve(); const score = (fen, nodes = 200000) => (line = line.catch(() => {}).then(async () => (await Promise.race([local(), pause(8000).then(() => { throw new Error('engine'); })])).score(fen, nodes)));
+let line = Promise.resolve(); const score = (fen, nodes = 200000) => study.answers()?.(fen, nodes) ?? (line = line.catch(() => {}).then(async () => (await Promise.race([local(), pause(20000).then(() => { throw new Error('engine'); })])).score(fen, nodes)));
 const white = fen => fen.split(' ')[1] === 'w';
 // how good is this move next to the best one? null when the engine does not answer
 async function judge(fen, u, best) { try { const w = white(fen), a = await score(after(fen, u).fen()), b = await score(after(fen, best).fen()), pu = Math.round(chance(a, w)), pb = Math.round(chance(b, w)); return { a, pu, pb, mate: b.mate != null && b.mate > 0 === w, ok: pu >= pb - 8 }; } catch { return null; } }
@@ -210,8 +220,9 @@ let ret = 'home'; async function train(kind, items = build(kind), from = 'home')
   dots(-1); $('play').hidden = true; $('done').hidden = false; $('again').hidden = !kind; $('back').textContent = ret === 'home' ? T.back : T.go; $('dN').innerHTML = mv(`${good}/${items.length}`); $('dT').textContent = good === items.length ? T.all : good >= items.length * .7 ? T.nice : T.retry; $('dP').textContent = kind === 'capture' ? T.endCapture : T.endOther; store.sync().catch(() => {});
 }
 function view(v) {
+  if (v === 'study' || v === 'train') hush(); if (v === 'study' && E.phone) free();
   if (v !== 'study') study.leave(); for (const k of ['start', 'home', 'games', 'study', 'openings', 'me', 'train']) $(k).hidden = k !== v; $('bar').hidden = v === 'train' || v === 'start'; for (const [b, l] of [['toHome', 'home'], ['toGames', 'games study'], ['toOpen', 'openings'], ['toMe', 'me']]) $(b).className = 'link' + (l.split(' ').includes(v) ? ' on' : ''); scrollTo(0, 0);
-  if (v !== 'train') { session++; move = null; } if (v === 'home') home(); if (v === 'me') account(); if (v === 'games') gamesPage(); if (v === 'openings') openings();
+  if (v !== 'train') { session++; move = null; } if (v === 'home') home(); if (v === 'me') account(); if (v === 'games') gamesPage(); if (v === 'openings') openings(); if (!job && db && ['home', 'games', 'openings'].includes(v)) { clearTimeout(view.t); view.t = setTimeout(() => catchUp().catch(() => {}), 2500); }
 }
 
 // ---------- your games ----------
@@ -256,7 +267,7 @@ async function check() {
   amount = USUAL; const many = () => { const have = found.speed === 'all' ? total : speeds[found.speed].reduce((x, y) => x + y[1].games, 0); counts($('n0'), amount, n => { amount = n; many(); }, have); $('n0Text').textContent = minutes(Math.min(amount, have)); }; many(); $('begin').focus();
 }
 // how many games this time: ready numbers, or one you type. Used once and not kept.
-let amount = USUAL; const minutes = n => { let pace = 0; try { pace = +localStorage.getItem('ct.pace'); } catch { /* ignore */ } pace ||= 6 / HANDS; const m = Math.round(n * pace / 60); return m < 90 ? T.nTime(m) : T.nHours((m / 60).toFixed(1).replace('.0', '')); };
+let amount = USUAL; const minutes = n => { const m = Math.round(n * E.pace() / 60); return m < 90 ? T.nTime(m) : T.nHours((m / 60).toFixed(1).replace('.0', '')); };
 function counts(el, now, pick, have = Infinity) {
   const list = [50, 100, 200, 500, 1000].filter(n => n < have), whole = now >= have || now === Infinity, own = !whole && !list.includes(now);
   el.innerHTML = [...list.map(n => [n, n, !whole && n === now]), [Infinity, T.nAll(have), whole]].map(([n, l, on]) => `<button type="button" class="alt" data-n="${n}" aria-pressed="${on}">${l}</button>`).join('') + `<input type="number" inputmode="numeric" min="${LEAST}" max="${MOST}" placeholder="${T.nOther}" aria-label="${T.nOther}" value="${own ? now : ''}">`;
@@ -266,7 +277,7 @@ let sizes = {}; async function sizeOf(p) { if (sizes[p.key]) return sizes[p.key]
 function countBox(show) { $('nBox').hidden = !show; $('nOpen').setAttribute('aria-expanded', !!show); if (!show) return; const p = me, have = sizes[p.key] || Infinity, n = Math.min(amount, have), add = n - db.games.length; counts($('n1'), amount, n => { amount = n; countBox(true); }, have); $('n1Text').textContent = n === Infinity ? '' : add > 0 ? minutes(add) : T.nReady; $('nGo').textContent = amount >= have || amount === Infinity ? T.nGoAll : T.nGo(amount);
   if (!sizes[p.key]) sizeOf(p).then(n => n && me === p && !$('nBox').hidden && countBox(true)).catch(() => {}); }
 async function open(p, page = 'home', n = null) {
-  once = null; countBox(false); job = 0; scanText(0); $('nOpen').hidden = false; $('runBox').hidden = true; say(''); me = await store.remember(p); db = await store.openDb(me); await store.openProgress(me); const v = !n && store.lastView(); if (v && within(store.progress.saved[v]).length) show(v); $('whoName').innerHTML = `${mv(me.name)}${T.comma}${SPEED[me.speed]}`; view(page); const mine = me;
+  hush(); once = null; countBox(false); job = 0; scanText(0); $('nOpen').hidden = false; $('runBox').hidden = true; say(''); me = await store.remember(p); db = await store.openDb(me); await store.openProgress(me); const v = !n && store.lastView(); if (v && within(store.progress.saved[v]).length) show(v); $('whoName').innerHTML = `${mv(me.name)}${T.comma}${SPEED[me.speed]}`; view(page); const mine = me;
   if (A.signedIn()) {                                             // first what the account already has, then what is new
     const empty = !db.games.length; if (empty) { $('fName').textContent = T.opening; $('fWhat').textContent = ''; }
     try { const r = await store.sync(); if (me !== mine) return; if (r.news) { if (!n && !once) { const v = store.lastView(); if (v) show(v); } redraw(); } } catch (e) { if (me !== mine) return; if (!$('home').hidden) home(); if (empty && !n && !e.status) return say(T.noServer); }
@@ -303,13 +314,13 @@ async function entered() {                                        // signed in: 
 async function share(text, url, out, msg, secret) { if (!secret) try { if (navigator.share) { await navigator.share({ text, url }); return; } } catch (e) { if (e.name === 'AbortError') return; } try { await navigator.clipboard.writeText(url); $(out).textContent = msg; } catch { $(out).innerHTML = `<bdi style="overflow-wrap:anywhere;user-select:all">${esc(url)}</bdi>`; } }
 // ---------- wiring ----------
 $('form').onsubmit = e => { e.preventDefault(); check(); }; $('begin').onclick = async () => { if (!found) return; const p = found, n = amount; if (A.can && !A.signedIn()) { $('begin').disabled = true; tell(T.moment); try { const code = await A.register(p.name); tell(''); await showCode(code); } catch (e) { return tell(REASON(e)); } finally { $('begin').disabled = false; } } open(p, 'home', n); }; $('guest').onclick = () => found && open(found, 'home', amount); $('nOpen').onclick = () => { const show = $('nBox').hidden; if (show) amount = USUAL; countBox(show); };
-$('nGo').onclick = () => { const n = amount; countBox(false); show(null); job = 0; home(); scan(n); }; $('nEnd').onclick = () => { show(null); home(); scrollTo(0, 0); };
+$('useLight').onclick = () => E.choose(false); $('nGo').onclick = () => { const n = amount; countBox(false); show(null); job = 0; home(); scan(n); }; $('nEnd').onclick = () => { show(null); home(); scrollTo(0, 0); };
 $('saved').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.del) { const id = b.dataset.del; if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = T.delSure; setTimeout(() => { if (b.isConnected) { b.classList.remove('sure'); b.textContent = T.del; } }, 5000); return; } store.progress.saved[id] = { gone: 1 }; store.saveProgress(); if (once?.id === id) show(null); return home(); } if (job) return; show(b.dataset.id); home(); scrollTo(0, 0); }; $('redo').onclick = () => startPage();
 $('change').onclick = () => startPage(); $('types').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.q !== me.speed) open({ name: me.name, ...(me.cc && { cc: me.cc }), ...(me.li && { li: me.li }), speed: b.dataset.q }); }; $('toMe').onclick = () => view('me'); $('toHome').onclick = () => view('home'); $('toGames').onclick = () => view('games'); $('toOpen').onclick = () => view('openings');
 $('gPick').onclick = e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.k; shown = 30; gamesPage(); } }; $('gMore').onclick = () => { shown += 50; gamesPage(); }; $('gList').onclick = e => { const b = e.target.closest('[data-g]'); if (b) study.openGame(db.games.find(g => g.id === b.dataset.g)); };
 $('gGo').onclick = () => { if (!study.openText($('gPaste').value)) $('gMsg').textContent = T.gBad; }; $('gEmpty').onclick = () => study.openEmpty();
 $('oPick').onclick = e => { const b = e.target.closest('button'); if (b) { side = b.dataset.k; openings(); } }; $('oList').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.g) return study.openGame(db.games.find(g => g.id === b.dataset.g)); train(null, due(openings.of[b.dataset.fam], x => x.id).slice(0, 10).map(x => ({ id: x.id, err: x })), 'openings'); };
-$('start-train').onclick = () => train(plan(cur()).focus.kind); $('scan').onclick = async () => { if (!job) { show(null); return scan(); } const d = db, p = me; job = 0; delete d.want; if (d.games.length) d.full = true; await store.saveDb(p, d); if (me !== p) return; scanText(0); $('nOpen').hidden = false; $('runBox').hidden = true; home(); if (!d.games.length) say(T.stopped); }; $('quit').onclick = $('back').onclick = () => view(ret); $('again').onclick = () => train(current);
+$('start-train').onclick = () => train(plan(cur()).focus.kind); $('scan').onclick = async () => { if (!job) { show(null); return scan(); } const d = db, p = me; job = 0; delete d.want; if (d.games.length) d.full = true; await store.saveDb(p, d); if (me !== p) return; scanText(0); $('nOpen').hidden = false; $('runBox').hidden = true; home(); if (d.games.length < ENOUGH) say(T.stopped); }; $('quit').onclick = $('back').onclick = () => view(ret); $('again').onclick = () => train(current);
 $('peek').onclick = () => train(peekItem.kind, [{ id: peekItem.id, err: peekItem }]);
 $('queue').onclick = e => { const b = e.target.closest('button'); if (b) train(b.dataset.k); };
 $('recent').onclick = e => { const b = e.target.closest('[data-e]'), o = e.target.closest('[data-g]'); if (o) return study.openGame(db.games.find(g => g.id === o.dataset.g)); if (b) { const x = db.errors.find(x => x.id === b.dataset.e); train(x.kind, [{ id: x.id, err: x }]); } };
@@ -327,7 +338,7 @@ addEventListener('keydown', e => { if (!$('train').hidden && (e.key === 'Enter' 
 for (const b of document.querySelectorAll('[data-lang]')) { b.textContent = T.other; b.onclick = switchLang; }
 if (store.sourceLink) for (const k of ['source', 'source2']) { $(k).href = store.sourceLink; $(k).hidden = false; }
 { const b = new Board($('startBoard'), () => {}); b.show(new Chess('rnbqkb1r/pppp1ppp/5n2/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3'), { instant: true }); b.arrows([['d1h5', 'you'], ['f6h5', 'opp']]); }
-study.setup({ at, legal, san, after, mv, when, score, reason, pause, boot, view, me: () => me, save: () => store.saveDb(me, db), speed: q => SPEED[q] || '', errors: id => db.errors.filter(e => e.g === id), train: e => train(null, [{ id: e.id, err: e }], 'study') });
+study.setup({ at, legal, san, after, mv, when, score, reason, pause, view, me: () => me, save: () => store.saveDb(me, db), speed: q => SPEED[q] || '', errors: id => db.errors.filter(e => e.g === id), train: e => train(null, [{ id: e.id, err: e }], 'study') });
 (async () => {
   puzzles = await fetch('data/puzzles.json').then(r => r.json()).catch(() => ({}));
   const p = store.active(); if (p) await open({ ...p }); else { startPage(); if (A.signedIn()) entered(); }
