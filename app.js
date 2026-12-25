@@ -69,8 +69,8 @@ const narrow = (n, d) => n && d.games.length && (d.games.length > n || d.games.l
 const NODES = e => ({ quick: 20000, deep: 150000, mark: e.full ? 300 : 150 });
 // several cores need the page to load once more, the first time. What was asked for is already noted, so it carries on by itself.
 async function isolate() {
-  const sw = navigator.serviceWorker; if (E.threaded() || !sw || !/github\.io$|^localhost$/.test(location.hostname) || sessionStorage.getItem('ct.iso')) return;
-  if (!sw.controller) await Promise.race([new Promise(ok => sw.addEventListener('controllerchange', ok, { once: true })), pause(15000)]); if (!sw.controller) return; sessionStorage.setItem('ct.iso', '1'); location.reload(); await new Promise(() => {});
+  const sw = navigator.serviceWorker; if (E.threaded() || !sw || !/github\.io$|^localhost$/.test(location.hostname) || +sessionStorage.getItem('ct.iso') > 1) return;
+  const there = async () => !!(sw.controller || (await sw.getRegistration())?.active); if (!(await there())) await Promise.race([new Promise(ok => sw.addEventListener('controllerchange', ok, { once: true })), pause(15000)]); if (!(await there())) return; sessionStorage.setItem('ct.iso', +sessionStorage.getItem('ct.iso') + 1); location.reload(); await new Promise(() => {});
 }
 async function scan(n) {
   if (job) return; const my = job = Date.now(), p = me, d = db, want = n || (d.want === 0 ? Infinity : d.want) || null, first = !d.full || !!want; if (want) { d.want = want === Infinity ? 0 : want; await store.saveDb(p, d); } $('nOnce').hidden = $('nEnd').hidden = true; scanText(0); $('nOpen').hidden = true; countBox(false); let pool = [], awake = null, stopped = false; hush(); free(); study.rest();
@@ -343,8 +343,8 @@ study.setup({ at, legal, san, after, mv, when, score, reason, pause, view, me: (
   puzzles = await fetch('data/puzzles.json').then(r => r.json()).catch(() => ({}));
   const p = store.active(); if (p) await open({ ...p }); else { startPage(); if (A.signedIn()) entered(); }
   if ('serviceWorker' in navigator && /github\.io$|^localhost$/.test(location.hostname)) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});       // once it is in charge, one reload lets the engine use several cores
-    const again = () => { if (self.crossOriginIsolated || sessionStorage.getItem('ct.iso') || job || $('start').hidden || $('inCc').value || $('inLi').value) return; sessionStorage.setItem('ct.iso', '1'); location.reload(); }; if (navigator.serviceWorker.controller) again(); else navigator.serviceWorker.addEventListener('controllerchange', again);
+    const ready = navigator.serviceWorker.register('sw.js').catch(() => null);       // once it is in charge, one reload lets the engine use several cores
+    const again = () => { const busy = job || document.querySelector('dialog[open]') || !$('study').hidden || !$('train').hidden || (!$('start').hidden && ($('inCc').value || $('inLi').value)); if (self.crossOriginIsolated || +sessionStorage.getItem('ct.iso') > 1 || busy) return; sessionStorage.setItem('ct.iso', +sessionStorage.getItem('ct.iso') + 1); location.reload(); }; if (navigator.serviceWorker.controller) again(); else { navigator.serviceWorker.addEventListener('controllerchange', again); ready.then(r => r?.active && again()); }      // it can be there already without being in charge of this visit
   }
 })();
 addEventListener('hashchange', () => { if (/^#(me|add)=/.test(location.hash)) location.reload(); });
