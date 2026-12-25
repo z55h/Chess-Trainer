@@ -1,8 +1,9 @@
 import { Chess } from './vendor/chess.js';
 import { Board } from './board.js';
-import { Engine, KINDS, WINDOW, ENOUGH, SURE, SPEEDS, rates, plan, rival, find, exchange, explain, poisoned, takesBack, chance, goodName, findPlayer, missing, lastOf, analyseGame, keyOf } from './core.js';
+import { Engine, KINDS, WINDOW, ENOUGH, SURE, SPEEDS, rates, plan, rival, find, exchange, explain, poisoned, takesBack, chance, goodName, findPlayer, missing, lastOf, analyseGame, keyOf, versus, fensOf, openingOf, unpack } from './core.js';
 import * as store from './store.js';
 import { T, dress, switchLang } from './text.js';
+import * as study from './study.js';
 const { answer, sync, token, today } = store;
 
 const $ = id => document.getElementById(id), n2 = x => x.toFixed(2), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), mv = s => `<bdi>${esc(s)}</bdi>`;
@@ -20,21 +21,22 @@ let one; const local = () => (one ??= boot().catch(e => { one = null; throw e; }
 // ---------- home: one player's mistake ----------
 const peek = new Board($('peekBoard'), () => {}); let peekItem;
 function home() {
-  const s = plan(db), f = s.focus; $('start-train').hidden = !f; for (const e of document.querySelectorAll('[data-full]')) e.hidden = !f;
+  const s = plan(db), f = s.focus, vs = versus(db); $('start-train').hidden = !f; for (const e of document.querySelectorAll('[data-full]')) e.hidden = !f;
   if (!f) { $('fName').textContent = T.wait; $('fWhat').textContent = T.waitText(ENOUGH); $('fLead').textContent = ''; $('peek').hidden = $('fTie').hidden = true; return; }
   $('fLead').textContent = T.lead;
   const kind = f.kind, last = rates(db, WINDOW), now = last.of[kind].rate, all = rates(db, 400), since = db.games.length - f.at;
-  $('fName').textContent = KIND[kind][0]; $('fWhat').textContent = KIND[kind][1]; const tie = db.games.length >= SURE && rival(db, f, s.done); $('fTie').hidden = !tie; $('fTie').textContent = tie ? T.tie(KIND[tie][0]) : ''; $('fNow').textContent = n2(now); $('fSpan').textContent = T.span(last.games);
+  $('fName').textContent = KIND[kind][0]; $('fWhat').textContent = KIND[kind][1]; const tie = db.games.length >= SURE && rival(db, f, s.done); $('fTie').hidden = !tie; $('fTie').textContent = tie ? T.tie(KIND[tie][0]) : ''; $('fNow').textContent = n2(now); $('fFoe').hidden = !vs; if (vs) $('fFoe').innerHTML = T.fFoe(mv(n2(vs.of[kind].me)), mv(n2(vs.of[kind].foe)), vs.n); $('fSpan').textContent = T.span(last.games);
   $('fBar').style.width = Math.max(2, Math.min(100, (f.base - now) / (f.base - f.goal) * 100)) + '%'; $('fBase').innerHTML = T.base(mv(n2(f.base))); $('fGoal').innerHTML = T.goal(mv(n2(f.goal)));
   if (!job) $('status').textContent = db.games.length < SURE ? T.early(db.games.length, SURE) : since >= WINDOW ? T.reach : T.left(WINDOW - since);
   const mine = db.errors.filter(e => e.kind === kind && e.p0 >= 50 && e.p0 - e.p1 >= 20 && e.why !== 'exchange' && e.reply.length).sort((a, b) => a.t - b.t).slice(-12); peekItem = mine[new Date().getDate() % mine.length];
   if (peekItem) { const e = peekItem, c = after(e.fen, e.mv); peek.orient(e.fen.split(' ')[1]); peek.show(c, { instant: true }); peek.arrows([[e.mv, 'you'], [e.reply[0], 'opp']]); $('peekText').innerHTML = T.peek(when(e.t), mv(san(e.fen, e.mv)), mv(san(c.fen(), e.reply[0])), wm(e.p0), wm(e.p1)); }
   $('peek').hidden = !peekItem;
   chart(kind, f.goal);
+  $('vTitle').hidden = $('vText').hidden = !vs; if (vs) { const out = KINDS.filter(k => vs.of[k].z > 2).sort((a, b) => vs.of[b].z - vs.of[a].z).slice(0, 2), up = KINDS.filter(k => vs.of[k].z < -2).sort((a, b) => vs.of[a].z - vs.of[b].z).slice(0, 2), say = k => `${KIND[k][0]} (${mv(n2(vs.of[k].me))} ${T.vs} ${mv(n2(vs.of[k].foe))})`; $('vText').innerHTML = `${T.vText(vs.n)} ${out.length ? T.vMore(out.map(say).join(T.and)) : T.vNone}${up.length ? ' ' + T.vLess(up.map(say).join(T.and)) : ''}${vs.n < 150 ? ' ' + T.vEarly : ''}`; }
   const top = Math.max(...KINDS.map(k => all.of[k].cost));
-  $('queue').innerHTML = KINDS.filter(k => k !== kind && all.of[k].n).sort((a, b) => all.of[b].cost - all.of[a].cost).map(k => `<button data-k="${k}"><b>${KIND[k][0]}</b><span>${s.done.some(x => x.kind === k) ? T.solved : T.rate(mv(n2(all.of[k].rate)))}</span><small>${KIND[k][1]}</small><span class="bar"><i style="width:${all.of[k].cost / top * 100}%"></i></span></button>`).join('');
+  $('queue').innerHTML = KINDS.filter(k => k !== kind && all.of[k].n).sort((a, b) => all.of[b].cost - all.of[a].cost).map(k => `<button data-k="${k}"><b>${KIND[k][0]}</b><span>${s.done.some(x => x.kind === k) ? T.solved : vs ? T.vRow(mv(n2(vs.of[k].me)), mv(n2(vs.of[k].foe))) : T.rate(mv(n2(all.of[k].rate)))}</span><small>${KIND[k][1]}</small><span class="bar"><i style="width:${all.of[k].cost / top * 100}%"></i></span></button>`).join('');
   const by = {}; for (const e of db.errors) (by[e.g] ||= []).push(e);
-  $('games').innerHTML = db.games.slice(-8).reverse().map(g => `<div class="g"><span class="r ${g.res}">${T.res[g.res]}</span><div>${when(g.t)}${me.speed === 'all' && g.speed ? `${T.comma}${SPEED[g.speed]}` : ''} ${T.vs} ${mv(g.opp ?? '?')}${(by[g.id] || []).sort((a, b) => a.ply - b.ply).map(e => `<button class="link" data-e="${esc(e.id)}">${T.move((e.ply >> 1) + 1, KIND[e.kind][0])}</button>`).join('') || `<br><small>${T.clean}</small>`}</div><a href="${esc(g.url)}" target="_blank" rel="noopener">${T.game}</a></div>`).join('');
+  $('recent').innerHTML = db.games.slice(-8).reverse().map(g => `<div class="g"><span class="r ${g.res}">${T.res[g.res]}</span><div>${when(g.t)}${me.speed === 'all' && g.speed ? `${T.comma}${SPEED[g.speed]}` : ''} ${T.vs} ${mv(g.opp ?? '?')}${(by[g.id] || []).sort((a, b) => a.ply - b.ply).map(e => `<button class="link" data-e="${esc(e.id)}">${T.move((e.ply >> 1) + 1, KIND[e.kind][0])}</button>`).join('') || `<br><small>${T.clean}</small>`}</div><button class="link" data-g="${esc(g.id)}">${T.openIt}</button></div>`).join('');
   const d = store.progress.days[today()]; $('foot').innerHTML = T.foot(when(db.updated || db.games.at(-1).t), mv(db.games.length)) + (d ? T.solvedToday(mv(d[0]), mv(d[1])) : '');
 }
 const [near, far] = T.dir === 'ltr' ? ['start', 'end'] : ['end', 'start'];
@@ -56,10 +58,20 @@ async function scan() {
   try {
     say(T.fetching); const todo = await look(); if (!todo.length) { d.full = true; await store.saveDb(p, d); say(d.games.length ? T.none(when(d.games.at(-1).t)) : T.empty(p.speed === 'all' ? '' : SPEED[p.speed])); return; }
     const total = todo.length; let done = 0, bad = 0, next = 0; $('runBox').hidden = false; $('run').style.width = '0'; say(T.working(games(total)));
-    const work = async e => { while (next < total && job === my) { const r = await analyseGame(todo[next++], e, { quick: 20000, deep: 80000 }); if (job !== my) return; store.addLocal(d, r); d.updated = Math.floor(Date.now() / 1000); bad += r.errors.length; done++; $('run').style.width = done / total * 100 + '%'; say(T.progress(done, total, first)); if (done % 5 === 0 || done === total) { await store.saveDb(p, d); if (me === p && !$('home').hidden) home(); } } };
+    const work = async e => { while (next < total && job === my) { const r = await analyseGame(todo[next++], e, { quick: 20000, deep: 150000 }); if (job !== my) return; store.addLocal(d, r); d.updated = Math.floor(Date.now() / 1000); bad += r.errors.length; done++; $('run').style.width = done / total * 100 + '%'; say(T.progress(done, total, first)); if (done % 5 === 0 || done === total) { await store.saveDb(p, d); if (me === p && !$('home').hidden) home(); } } };
     const n = Math.min(total, 6, Math.max(1, (navigator.hardwareConcurrency || 4) - 2)); await Promise.all(Array.from({ length: n }, async () => { const e = await boot(); pool.push(e); await work(e); }));
     if (job !== my) return; d.full = true; await store.saveDb(p, d); scanText(0); job = 0; if (me === p && !$('home').hidden) home(); const k = plan(d).focus?.kind; say(T.finished(games(total), T.mistakes(bad), k && KIND[k][0]));
   } catch (x) { say(x.message === 'engine' ? T.noEngine : T.noSites); } finally { pool.forEach(e => e.quit()); if (job === my || !job) { job = 0; $('scan').disabled = false; $('runBox').hidden = true; } }
+  if (me === p) catchUp().catch(() => {});
+}
+// quietly afterwards: the moves of older games, and the same count of mistakes for the people on the other side of the board
+let filling = null; async function catchUp() {
+  const p = me, d = db, ok = () => me === p && db === d && !job; if (filling === d || !ok()) return; filling = d; const pool = [];
+  try {
+    if (d.games.some(g => !g.m)) { const l = (await missing(p, { have: new Set(), full: false }, { first: Math.max(100, d.games.length) })).games, by = new Map(l.map(g => [g.id, g.moves.join(' ')])); for (const g of d.games) if (!g.m && by.has(g.id)) g.m = by.get(g.id); await store.saveDb(p, d); if (!$('openings').hidden) openings(); }
+    const todo = d.games.slice(-100).filter(g => g.m && !g.f).reverse(), total = todo.length; let done = 0; if (!total || !ok()) return;
+    await Promise.all(Array.from({ length: Math.min(total, 4, Math.max(1, (navigator.hardwareConcurrency || 4) - 3)) }, async () => { const e = await boot(); pool.push(e); while (todo.length && ok()) { if (!$('study').hidden || !$('train').hidden) { await pause(1500); continue; } const g = todo.shift(), r = await analyseGame({ ...g, moves: g.m.split(' ') }, e, { quick: 20000, deep: 100000, mine: false, foe: true }); if (!ok()) return; g.f = r.game.f; if (!g.ev) g.ev = r.game.ev; done++; if (!job && db.games.length >= ENOUGH) say(T.vFill(done, total)); if (done % 10 === 0 || done === total) { await store.saveDb(p, d); if (!$('home').hidden) home(); if (done < total) say(T.vFill(done, total)); } } }));
+  } finally { pool.forEach(e => e.quit()); if (filling === d) filling = null; }
 }
 
 // ---------- training ----------
@@ -71,7 +83,7 @@ const played = (extra = []) => new Promise(ok => { const end = v => { move = nul
 const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const facts = e => T.facts(when(e.t), e.left != null && mv(clock(e.left)), e.spent != null && mv(e.spent));
 const pause = ms => new Promise(f => setTimeout(f, ms)), stay = my => (my === session ? null : new Promise(() => {}));   // stops here if the player left meanwhile
-let line = Promise.resolve(); const score = fen => (line = line.catch(() => {}).then(async () => (await Promise.race([local(), pause(8000).then(() => { throw new Error('engine'); })])).score(fen, 60000)));
+let line = Promise.resolve(); const score = (fen, nodes = 200000) => (line = line.catch(() => {}).then(async () => (await Promise.race([local(), pause(8000).then(() => { throw new Error('engine'); })])).score(fen, nodes)));
 const white = fen => fen.split(' ')[1] === 'w';
 // how good is this move next to the best one? null when the engine does not answer
 async function judge(fen, u, best) { try { const w = white(fen), a = await score(after(fen, u).fen()), b = await score(after(fen, best).fen()), pu = Math.round(chance(a, w)), pb = Math.round(chance(b, w)); return { a, pu, pb, mate: b.mate != null && b.mate > 0 === w, ok: pu >= pb - 8 }; } catch { return null; } }
@@ -96,10 +108,14 @@ async function wrong(title, text, meta = '', follow = null) {
   const out = await new Promise(ok => buttons([[T.tryAgain, () => ok('again')], ...(follow ? [[T.playOut, async () => { const me = ++run; let f = follow.fen, said = []; board.show(at(f)); for (const u of follow.line) { await pause(said.length ? 900 : 350); if (me !== run || my !== session) return; said.push(san(f, u)); f = after(f, u).fen(); board.show(at(f), { last: u }); $('qM').innerHTML = mv(said.join(' ')); } }, 'alt']] : []), [T.showAnswer, () => ok('show'), 'alt']]));
   run++; return out;
 }
+async function reason(fen, u, best, after1, hadMate) {
+  const x = explain(fen, u, best, after1, hadMate), next = after(fen, u).fen();
+  if (x.why === 'more' && x.back) { const f = after(after(next, x.reply).fen(), x.back).fen(), then = await score(f).catch(() => null), how = then && poisoned(fen, u, x, then); if (how) { x.why = 'poison'; x.how = how; x.then = mv(san(f, then.pv[0])); x.line = [x.reply, x.back, ...then.pv.slice(0, how === 'mate' ? 5 : 3)]; } }
+  return { x, next, text: because(fen, u, x) };
+}
 async function explained(fen, u, best, after1, hadMate) {
-  const my = session, x = explain(fen, u, best, after1, hadMate), next = after(fen, u).fen();
-  if (x.why === 'more' && x.back) { ask(T.checking); const f = after(after(next, x.reply).fen(), x.back).fen(), then = await score(f).catch(() => null), how = then && poisoned(fen, u, x, then); await stay(my); if (how) { x.why = 'poison'; x.how = how; x.then = mv(san(f, then.pv[0])); x.line = [x.reply, x.back, ...then.pv.slice(0, how === 'mate' ? 5 : 3)]; } }
-  board.show(at(next), { last: u }); if (x.reply && !QUIET.includes(x.why)) board.arrows([[x.reply, 'opp']]); return { text: because(fen, u, x), follow: FOLLOW.includes(x.why) && x.line.length > 1 ? { fen: next, line: x.line } : null };
+  const my = session; ask(T.checking); const { x, next, text } = await reason(fen, u, best, after1, hadMate); await stay(my);
+  board.show(at(next), { last: u }); if (x.reply && !QUIET.includes(x.why)) board.arrows([[x.reply, 'opp']]); return { text, follow: FOLLOW.includes(x.why) && x.line.length > 1 ? { fen: next, line: x.line } : null };
 }
 
 async function reply(e, safe) {                                  // look at the opponent's answer first
@@ -174,14 +190,36 @@ function build(kind) {
   return own.slice(0, 10);
 }
 let current;
-async function train(kind, items = build(kind)) {
+let ret = 'home'; async function train(kind, items = build(kind), from = 'home') { ret = from;
   const my = ++session; current = kind; view('train'); $('play').hidden = false; $('done').hidden = true; local().catch(() => {}); let good = 0; const marks = items.map(() => ''); const dots = i => $('dots').innerHTML = marks.map((m, j) => `<i class="${m || (j === i ? 'c' : '')}"></i>`).join('');
   for (const [i, x] of items.entries()) { dots(i); const ok = await solve(x); if (my !== session) return; answer(x.id, ok); marks[i] = ok ? 'y' : 'n'; if (ok) good++; }
-  dots(-1); $('play').hidden = true; $('done').hidden = false; $('dN').innerHTML = mv(`${good}/${items.length}`); $('dT').textContent = good === items.length ? T.all : good >= items.length * .7 ? T.nice : T.retry; $('dP').textContent = kind === 'capture' ? T.endCapture : T.endOther; sync().catch(() => {});
+  dots(-1); $('play').hidden = true; $('done').hidden = false; $('again').hidden = !kind; $('back').textContent = ret === 'home' ? T.back : T.go; $('dN').innerHTML = mv(`${good}/${items.length}`); $('dT').textContent = good === items.length ? T.all : good >= items.length * .7 ? T.nice : T.retry; $('dP').textContent = kind === 'capture' ? T.endCapture : T.endOther; sync().catch(() => {});
 }
 function view(v) {
-  for (const k of ['start', 'home', 'me', 'train']) $(k).hidden = k !== v; $('bar').hidden = v === 'train' || v === 'start'; $('toHome').className = 'link' + (v === 'home' ? ' on' : ''); $('toMe').className = 'link' + (v === 'me' ? ' on' : ''); scrollTo(0, 0);
-  if (v !== 'train') { session++; move = null; } if (v === 'home') home(); if (v === 'me') account();
+  if (v !== 'study') study.leave(); for (const k of ['start', 'home', 'games', 'study', 'openings', 'me', 'train']) $(k).hidden = k !== v; $('bar').hidden = v === 'train' || v === 'start'; for (const [b, l] of [['toHome', 'home'], ['toGames', 'games study'], ['toOpen', 'openings'], ['toMe', 'me']]) $(b).className = 'link' + (l.split(' ').includes(v) ? ' on' : ''); scrollTo(0, 0);
+  if (v !== 'train') { session++; move = null; } if (v === 'home') home(); if (v === 'me') account(); if (v === 'games') gamesPage(); if (v === 'openings') openings();
+}
+
+// ---------- your games ----------
+let shown = 30, filter = 'all'; const badOf = () => { const n = {}; for (const e of db.errors) n[e.g] = (n[e.g] || 0) + 1; return n; };
+function gamesPage() {
+  const n = badOf(), F = { all: () => true, L: g => g.res === 'L', W: g => g.res === 'W', worst: () => true }; $('gMsg').textContent = ''; $('gPick').innerHTML = ['all', 'L', 'W', 'worst'].map(k => `<button type="button" class="alt" data-k="${k}" aria-pressed="${k === filter}">${T.gFilter[k]}</button>`).join('');
+  const l = db.games.filter(F[filter]).reverse(); if (filter === 'worst') l.sort((a, b) => (n[b.id] || 0) - (n[a.id] || 0)); $('gMore').hidden = l.length <= shown;
+  $('gList').innerHTML = l.slice(0, shown).map(g => `<button class="row" data-g="${esc(g.id)}"><span class="r ${g.res}">${T.res[g.res]}</span><span>${when(g.t)}${g.speed ? T.comma + SPEED[g.speed] : ''} ${T.vs} ${mv(g.opp ?? '?')}</span><span>${n[g.id] ? T.mistakes(n[g.id]) : ''}</span>${g.o ? `<small>${esc(g.o.slice(4))}</small>` : ''}</button>`).join('') || `<p>${T.gNone}</p>`; nameGames().then(x => x && !$('games').hidden && gamesPage());
+}
+// opening names, worked out once per game and kept with it
+let naming = false; async function nameGames() {
+  const d = db, todo = d.games.filter(g => g.m && g.o == null); if (!todo.length || naming) return false; naming = true; try { const names = await study.openingNames(); for (const [i, g] of todo.entries()) { const o = openingOf(fensOf(g.m.split(' ').slice(0, 36)), names); g.o = o ? `${o.eco} ${o.name}` : ''; if (i % 25 === 24) await pause(0); } await store.saveDb(me, d); return d === db; } finally { naming = false; }
+}
+
+// ---------- your openings ----------
+let side = 'w'; function openings() {
+  $('oPick').innerHTML = ['w', 'b'].map(k => `<button type="button" class="alt" data-k="${k}" aria-pressed="${k === side}">${T.oSide[k]}</button>`).join(''); const early = {}; for (const e of db.errors) if (e.ply < 30) (early[e.g] ||= []).push(e);
+  const by = new Map(); for (const g of db.games) if (g.me === side && g.o) { const name = g.o.slice(4), fam = name.split(':')[0]; if (!by.has(fam)) by.set(fam, []); by.get(fam).push(g); }
+  const pts = l => l.reduce((a, g) => a + (g.res === 'W' ? 1 : g.res === 'D' ? .5 : 0), 0), L = [...by].map(([fam, l]) => ({ fam, l, s: pts(l) / l.length, bad: l.flatMap(g => early[g.id] || []), mid: l.filter(g => g.ev?.length > 24).map(g => chance(unpack(g.ev[24]), side === 'w')) })); const N = Math.max(1, L.reduce((a, x) => a + x.l.length, 0)), avg = L.reduce((a, x) => a + x.s * x.l.length, 0) / N, usual = L.reduce((a, x) => a + x.bad.length, 0) / N, cost = x => x.l.length * (avg - x.s) + (x.bad.length - usual * x.l.length) / 4; L.sort((a, b) => cost(b) - cost(a));
+  const many = L.filter(x => x.l.length >= 3), few = L.filter(x => x.l.length < 3), left = db.games.some(g => g.o == null); $('oMsg').textContent = L.length ? '' : left ? T.oWait : T.gNone;
+  const row = x => { const c = k => x.l.filter(g => g.res === k).length, v = new Map(); for (const g of x.l) { const n = g.o.slice(4); if (!v.has(n)) v.set(n, []); v.get(n).push(g); } return `<details class="op"><summary><b>${esc(x.fam)}</b><span>${T.oScore(mv(Math.round(x.s * 100) + '%'), games(x.l.length))}</span><small>${T.oBad(mv(n2(x.bad.length / x.l.length)))}${x.mid.length ? ' ' + T.oMid(mv(Math.round(x.mid.reduce((a, b) => a + b, 0) / x.mid.length) + '%')) : ''}</small><span class="wdl">${['W', 'D', 'L'].map(k => (c(k) ? `<i class="${k}" style="flex:${c(k)}"></i>` : '')).join('')}</span></summary>${v.size > 1 ? `<ul>${[...v].sort((a, b) => b[1].length - a[1].length).slice(0, 6).map(([n, l]) => `<li>${esc(n.includes(':') ? n.slice(n.indexOf(':') + 2) : T.oMain)}: ${T.oScore(mv(Math.round(pts(l) / l.length * 100) + '%'), games(l.length))}</li>`).join('')}</ul>` : ''}<div class="act">${x.bad.length ? `<button data-fam="${esc(x.fam)}">${T.oTrain(T.mistakes(x.bad.length))}</button>` : ''}<button class="alt" data-g="${esc(x.l.at(-1).id)}">${T.oLast}</button></div></details>`; };
+  $('oList').innerHTML = many.map(row).join('') + (few.length ? `<details class="op"><summary><b>${T.oFew}</b><span>${games(few.reduce((a, x) => a + x.l.length, 0))}</span></summary>${few.map(row).join('')}</details>` : ''); openings.of = Object.fromEntries(L.map(x => [x.fam, x.bad])); if (left) nameGames().then(x => x && !$('openings').hidden && openings());
 }
 
 // ---------- start: which site, which name ----------
@@ -206,7 +244,7 @@ let auto = { on: false };
 async function open(p, show = 'home') {
   job = 0; scanText(0); $('scan').disabled = false; $('runBox').hidden = true; say(''); me = await store.remember(p); db = await store.openDb(me); await store.openProgress(me); auto = { on: false }; $('whoName').innerHTML = `${mv(me.name)}${T.comma}${SPEED[me.speed]}`; view(show); const mine = me;
   auto = await store.pull(me, db).catch(() => ({ on: false })); if (me !== mine) return; if (auto.added && !$('home').hidden) home(); if (!$('me').hidden) account();
-  if (!db.full) scan(); else look().catch(() => {}); sync().then(r => r === 'ok' && me === mine && !$('home').hidden && home()).catch(() => {});
+  if (!db.full) scan(); else { look().catch(() => {}); catchUp().catch(() => {}); } sync().then(r => r === 'ok' && me === mine && !$('home').hidden && home()).catch(() => {});
 }
 
 // ---------- my account ----------
@@ -223,11 +261,14 @@ const RESULT = { denied: T.denied, net: T.net, busy: T.busy };
 
 // ---------- wiring ----------
 $('form').onsubmit = e => { e.preventDefault(); check(); }; $('begin').onclick = () => found && open(found); $('redo').onclick = () => startPage();
-$('change').onclick = () => startPage(); $('types').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.q !== me.speed) open({ name: me.name, ...(me.cc && { cc: me.cc }), ...(me.li && { li: me.li }), speed: b.dataset.q }); }; $('toMe').onclick = () => view('me'); $('toHome').onclick = () => view('home');
-$('start-train').onclick = () => train(plan(db).focus.kind); $('scan').onclick = scan; $('quit').onclick = $('back').onclick = () => view('home'); $('again').onclick = () => train(current);
+$('change').onclick = () => startPage(); $('types').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.q !== me.speed) open({ name: me.name, ...(me.cc && { cc: me.cc }), ...(me.li && { li: me.li }), speed: b.dataset.q }); }; $('toMe').onclick = () => view('me'); $('toHome').onclick = () => view('home'); $('toGames').onclick = () => view('games'); $('toOpen').onclick = () => view('openings');
+$('gPick').onclick = e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.k; shown = 30; gamesPage(); } }; $('gMore').onclick = () => { shown += 50; gamesPage(); }; $('gList').onclick = e => { const b = e.target.closest('[data-g]'); if (b) study.openGame(db.games.find(g => g.id === b.dataset.g)); };
+$('gGo').onclick = () => { if (!study.openText($('gPaste').value)) $('gMsg').textContent = T.gBad; }; $('gEmpty').onclick = () => study.openEmpty();
+$('oPick').onclick = e => { const b = e.target.closest('button'); if (b) { side = b.dataset.k; openings(); } }; $('oList').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.g) return study.openGame(db.games.find(g => g.id === b.dataset.g)); train(null, due(openings.of[b.dataset.fam], x => x.id).slice(0, 10).map(x => ({ id: x.id, err: x })), 'openings'); };
+$('start-train').onclick = () => train(plan(db).focus.kind); $('scan').onclick = scan; $('quit').onclick = $('back').onclick = () => view(ret); $('again').onclick = () => train(current);
 $('peek').onclick = () => train(peekItem.kind, [{ id: peekItem.id, err: peekItem }]);
 $('queue').onclick = e => { const b = e.target.closest('button'); if (b) train(b.dataset.k); };
-$('games').onclick = e => { const b = e.target.closest('[data-e]'); if (b) { const x = db.errors.find(x => x.id === b.dataset.e); train(x.kind, [{ id: x.id, err: x }]); } };
+$('recent').onclick = e => { const b = e.target.closest('[data-e]'), o = e.target.closest('[data-g]'); if (o) return study.openGame(db.games.find(g => g.id === o.dataset.g)); if (b) { const x = db.errors.find(x => x.id === b.dataset.e); train(x.kind, [{ id: x.id, err: x }]); } };
 $('auto').onclick = async () => { const o = $('autoMsg'); if (!token()) return share(T.requestShare, store.requestLink(me), 'autoMsg', T.requestCopied); const on = !auto.on; o.textContent = T.moment; const r = await store.enrol(me, on).catch(() => 'net'); if (r === 'ok') { auto = { on }; account(); } o.textContent = r === 'ok' ? (on ? T.turnedOn : T.turnedOff) : RESULT[r]; };
 $('askYes').onclick = async () => { $('askMsg').textContent = T.moment; const r = await store.enrol(asking).catch(() => 'net'); $('askMsg').textContent = r === 'ok' ? T.onForThem : RESULT[r]; if (r === 'ok') { asking = null; $('askYes').hidden = $('askNo').hidden = true; } };
 $('askNo').onclick = () => { asking = null; if (me) account(); else startPage(); };
@@ -241,10 +282,14 @@ if (store.sourceLink) { $('source').href = store.sourceLink; $('source').hidden 
 $('syncClose').onclick = () => $('syncBox').close();
 $('syncSave').onclick = async () => { const v = $('token').value.trim(); if (v) store.setToken(v); $('token').value = ''; if (!token()) return $('syncMsg').textContent = T.pasteFirst; $('syncMsg').textContent = T.testing; const r = await store.checkToken().catch(() => 'net'); if (r === 'denied') store.setToken(''); $('syncMsg').textContent = r === 'ok' ? T.connected : r === 'denied' ? T.tokenBad : RESULT[r]; account(); };
 { const b = new Board($('startBoard'), () => {}); b.show(new Chess('rnbqkb1r/pppp1ppp/5n2/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3'), { instant: true }); b.arrows([['d1h5', 'you'], ['f6h5', 'opp']]); }
+study.setup({ at, legal, san, after, mv, when, score, reason, pause, boot, view, me: () => me, save: () => store.saveDb(me, db), speed: q => SPEED[q] || '', errors: id => db.errors.filter(e => e.g === id), train: e => train(null, [{ id: e.id, err: e }], 'study') });
 (async () => {
   puzzles = await fetch('data/puzzles.json').then(r => r.json()).catch(() => ({}));
   const link = store.readPrivate(), ask = store.readRequest(), p = link || store.active(); if (ask && token()) asking = ask;
   if (p) await open(p, asking ? 'me' : 'home'); else { startPage(); if (asking) tell(T.openFirst); asking = null; }
-  if ('serviceWorker' in navigator && /github\.io$|^localhost$/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && /github\.io$|^localhost$/.test(location.hostname)) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});       // once it is in charge, one reload lets the engine use several cores
+    const again = () => { if (self.crossOriginIsolated || sessionStorage.getItem('ct.iso') || job || $('start').hidden || $('inCc').value || $('inLi').value) return; sessionStorage.setItem('ct.iso', '1'); location.reload(); }; if (navigator.serviceWorker.controller) again(); else navigator.serviceWorker.addEventListener('controllerchange', again);
+  }
 })();
 addEventListener('hashchange', () => { if (/^#(me|add)=/.test(location.hash)) location.reload(); });

@@ -16,7 +16,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 200
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -35,6 +35,20 @@ jobs:
         run: |
           curl -sfL https://github.com/official-stockfish/Stockfish/releases/download/sf_18/stockfish-ubuntu-x86-64-avx2.tar | tar x -C "$RUNNER_TEMP"
           cp "$RUNNER_TEMP/stockfish/stockfish-ubuntu-x86-64-avx2" stockfish
+      - uses: actions/cache@v6
+        id: full
+        with:
+          path: full
+          key: stockfish-js-19.0.2
+      - name: Get the full-size engine for browsers      # too big to keep in the repository
+        if: steps.full.outputs.cache-hit != 'true'
+        run: |
+          npm pack stockfish@19.0.2 --pack-destination "$RUNNER_TEMP" --silent
+          mkdir -p full && tar xzf "$RUNNER_TEMP/stockfish-19.0.2.tgz" -C full --strip-components=2 package/bin/stockfish-19.js package/bin/stockfish-19.wasm
+          cd full && sha256sum -c <<'SUM'
+          1993ee6a1735c302c635c8e51882553bc38b5b801cd8f47ff3b6d703188252e9  stockfish-19.js
+          a599d78d72e0722d8895be84aca8b492d12e8bba3cdfcbcbc4a64017888c6667  stockfish-19.wasm
+          SUM
       - name: Fetch and analyse new games
         run: node scripts/update.mjs
       - name: Save the results
@@ -48,6 +62,7 @@ jobs:
         run: |
           mkdir _site
           cp -r *.html *.js *.webmanifest *.png data engine fonts vendor _site/
+          cp full/* _site/engine/
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

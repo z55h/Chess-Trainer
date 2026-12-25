@@ -34,11 +34,11 @@ bdi{unicode-bidi:isolate;direction:ltr}
 </style>
 </head>
 <body>
-<div id="top"><header id="bar" class="in" hidden><b id="whoName"></b><nav><button class="link" id="toHome" data-t="navHome">My mistake</button><button class="link" id="toMe" data-t="navMe">Account</button></nav></header></div>
+<div id="top"><header id="bar" class="in" hidden><b id="whoName"></b><nav><button class="link" id="toHome" data-t="navHome">My mistake</button><button class="link" id="toGames" data-t="navGames">Analysis</button><button class="link" id="toOpen" data-t="navOpen">Openings</button><button class="link" id="toMe" data-t="navMe">Account</button></nav></header></div>
 <main id="start">
 <style>
 header{display:flex;justify-content:space-between;align-items:center;gap:12px;color:#fff;width:100%}#top{background:var(--blue)}
-header .link{color:#fff;font-size:16px;padding:8px 10px}header nav{display:flex}header .on{text-decoration:underline;text-underline-offset:7px;text-decoration-thickness:3px}
+header .link{color:#fff;font-size:16px;padding:8px 10px}header nav{display:flex}@media(max-width:620px){header.in{flex-wrap:wrap;gap:0;padding-top:8px}#whoName{width:100%;font-size:15px}header nav{width:100%;justify-content:space-between;margin-inline:-8px}header .link{padding:8px}}header .on{text-decoration:underline;text-underline-offset:7px;text-decoration-thickness:3px}
 #start{background:var(--blue);color:#fff;min-height:100dvh;display:grid;align-items:center}
 #start .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.85fr);gap:32px 64px;padding-block:28px 40px;align-items:center;width:100%}
 #start h1{font-size:clamp(32px,6vw,50px)}#start p{margin:10px 0 0;color:#dbe8f5}
@@ -82,7 +82,7 @@ form .go button,.pickSpeed button,#known button{background:#fff;color:#103a68}
 .ends{display:flex;justify-content:space-between;font-size:15px;color:#dbe8f5}
 .go{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
 .hero .go button{background:#fff;color:#103a68}.hero .go .alt{background:transparent;color:#fff}
-#status{min-height:1.6em;margin-top:12px;font-size:15px}#fTie{margin-top:2px;font-size:15px}
+#status{min-height:1.6em;margin-top:12px;font-size:15px}#fTie,#fFoe{margin-top:2px;font-size:15px}
 .peek{cursor:pointer;border:0;padding:0;background:none;display:block;width:100%;color:inherit;text-align:start;font-weight:400}
 .peek p{margin-top:10px;font-size:15px}
 @media(max-width:760px){.hero .in{grid-template-columns:minmax(0,1fr);padding-block:20px 28px}}
@@ -99,6 +99,7 @@ form .go button,.pickSpeed button,#known button{background:#fff;color:#103a68}
     <div class="track" id="runBox" hidden><i id="run" style="width:0"></i></div>
     <p id="status" role="status"></p>
     <p id="fTie" hidden></p>
+    <p id="fFoe" hidden></p>
   </div>
   <button class="peek" id="peek"><div id="peekBoard"></div><p id="peekText"></p></button>
 </div></section>
@@ -117,8 +118,50 @@ form .go button,.pickSpeed button,#known button{background:#fff;color:#103a68}
 .g div button{display:block;margin-inline-start:-4px;text-align:start;justify-content:start}.g a{color:var(--link);min-height:44px;display:inline-flex;align-items:center}
 </style>
 <section class="sec" data-full><div class="in"><h2 id="cTitle"></h2><p data-t="chartNote">Each point covers the 50 games before it. The dashed line is the goal.</p><svg id="chart" role="img" aria-label="How often the mistake happens over time" data-label="chartAlt"></svg></div></section>
-<section class="sec tint" data-full><div class="in"><h2 data-t="queueTitle">Next in line</h2><p data-t="queueText">Ordered by how much each one costs you per game. You can train any of them early.</p><div class="q" id="queue"></div></div></section>
-<section class="sec" data-full><div class="in"><h2 data-t="gamesTitle">Recent games</h2><p data-t="gamesText">Tap a mistake to see it on the board and solve it.</p><div id="games"></div><p id="foot" style="margin-top:22px"></p></div></section>
+<section class="sec tint" data-full><div class="in"><h2 id="vTitle" data-t="vTitle" hidden>You and your opponents</h2><p id="vText" hidden></p><h2 data-t="queueTitle">Next in line</h2><p data-t="queueText">Ordered by how much each one costs you per game. You can train any of them early.</p><div class="q" id="queue"></div></div></section>
+<section class="sec" data-full><div class="in"><h2 data-t="gamesTitle">Recent games</h2><p data-t="gamesText">Tap a mistake to see it on the board and solve it.</p><div id="recent"></div><p id="foot" style="margin-top:22px"></p></div></section>
+</main>
+<main id="games" hidden>
+<style>
+textarea{width:100%;min-height:96px;font:16px/1.5 Plex,sans-serif;padding:12px 14px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:inherit;direction:ltr;text-align:left;resize:vertical}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.pick button{min-height:44px;padding:8px 16px;font-size:16px}.pick [aria-pressed=true]{background:var(--ink);color:var(--bg);box-shadow:none}
+.row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 14px;align-items:center;width:100%;background:none;color:inherit;padding:12px 0;border-radius:0;border-bottom:1px solid var(--line);text-align:start;font-weight:400;font-size:16px;line-height:1.45}
+.row small{grid-column:2/-1;font-size:15px;color:var(--soft)}.row .r{width:44px;text-align:center;font-weight:600;border-radius:8px;padding:4px 0;background:var(--line)}.row .W{background:var(--ok);color:var(--bg)}.row .L{background:var(--red);color:var(--bg)}
+</style>
+<section class="sec tint"><div class="in"><h1 style="font-size:30px;margin-bottom:6px" data-t="gTitle">Analyse a game</h1><p data-t="gText">Open one of your games below, or paste any game as PGN or any position as FEN.</p><textarea id="gPaste" data-place="gPaste" spellcheck="false"></textarea><div class="act"><button id="gGo" data-t="gGo">Analyse</button><button class="alt" id="gEmpty" data-t="gEmpty">Start position</button></div><p id="gMsg" role="status"></p></div></section>
+<section class="sec"><div class="in"><h2 data-t="gMine">Your games</h2><div class="pick" id="gPick"></div><div id="gList"></div><div class="act"><button class="alt" id="gMore" data-t="gMore">Show more</button></div></div></section>
+</main>
+<main id="study" hidden>
+<style>
+#study .in{padding-block:14px 40px}.st{display:grid;grid-template-columns:minmax(0,min(620px,calc(100dvh - 270px))) minmax(300px,1fr);gap:20px 36px;align-items:start;margin-top:12px}
+#study .head{display:flex;justify-content:space-between;align-items:start;gap:12px}#study h1{font-size:24px}#sWhat{margin:2px 0 0;color:var(--soft);font-size:15px}
+.bd{display:grid;grid-template-columns:12px minmax(0,1fr);gap:8px}.bar8{position:relative;border-radius:4px;overflow:hidden;background:#27323d}.bar8 i{position:absolute;inset-inline:0;bottom:0;background:#f3f6f8;transition:height .3s}.bar8.up i{bottom:auto;top:0}.bar8{box-shadow:0 0 0 1px var(--line)}
+.keys{display:flex;gap:8px;margin-top:10px;direction:ltr}.keys button{flex:1;padding:0;background:var(--pane);color:var(--ink);font-size:22px}
+#sList,#sOn{white-space:nowrap;padding-inline-end:0}.eng{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}.eng .top2{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:15px;color:var(--soft)}
+#sLines{min-height:138px}#sLines button{display:grid;grid-template-columns:66px minmax(0,1fr);gap:10px;align-items:center;width:100%;min-height:44px;padding:4px 0;background:none;color:inherit;font-weight:400;font-size:15px;border-bottom:1px solid var(--line);border-radius:0;text-align:left;direction:ltr}#sLines bdi{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#sLines b{border-radius:6px;padding:4px 0;text-align:center;font-weight:600}#sLines .w{background:#f3f6f8;color:#101a24;box-shadow:inset 0 0 0 1px #b9c6d1}#sLines .b{background:#27323d;color:#fff}
+#sHead{font-size:22px}#sHead span{margin-inline-start:4px}#sHead.blun{color:var(--red)}#sHead.mist{color:light-dark(#b4541a,#f59a5c)}#sHead.inac{color:light-dark(#8a6a00,#e3c04c)}#sText{margin:6px 0 0;min-height:4.8em}#sText table{border-collapse:collapse;width:100%;max-width:420px}#sText td,#sText th{padding:6px 0;text-align:start;border-bottom:1px solid var(--line);font-weight:400}#sText tr:first-child th{font-weight:600}
+#sMoves{display:flex;flex-wrap:wrap;gap:2px 4px;align-items:center;max-height:190px;overflow:auto;direction:ltr;margin-top:10px;padding:10px;background:var(--pane);border-radius:10px;position:relative}#sMoves i{font-style:normal;color:var(--soft);font-size:15px;margin-inline-start:6px}#sMoves button{min-height:36px;padding:4px 8px;background:none;color:inherit;font-weight:400;font-size:16px;border-radius:6px}#sMoves .on{background:var(--ink);color:var(--bg)}#sMoves .blun:not(.on){color:var(--red)}#sMoves .mist:not(.on){color:light-dark(#b4541a,#f59a5c)}#sMoves .inac:not(.on){color:light-dark(#8a6a00,#e3c04c)}#sMoves .alt:not(.on){box-shadow:none;font-style:italic}
+#sGraph{width:100%;height:96px;display:block;border-radius:8px;overflow:hidden;cursor:pointer;touch-action:manipulation}#sGraph .bg{fill:#27323d}#sGraph .fill{fill:#dfe7ee}#sGraph .ln{fill:none;stroke:#7f9cb6;stroke-width:1.5}#sGraph .mid{stroke:#7f9cb6;stroke-dasharray:3 4}#sGraph .now{stroke:#f2b233;stroke-width:2.5}#sGraph circle{stroke:#fff;stroke-width:1.5}#sGraph .blun{fill:#d02a24}#sGraph .mist{fill:#e07b2e}
+@media(max-width:860px){#sMoves{flex-wrap:nowrap;white-space:nowrap;padding:6px 8px;scrollbar-width:none}#sMoves>*{flex:none}#sMoves button{min-height:44px}.st{grid-template-columns:minmax(0,1fr);gap:14px}.st>div:first-child{width:100%;max-width:calc(100dvh - 260px);min-width:min(100%,280px);margin:auto}}
+</style>
+<div class="in"><div class="head"><div><h1 id="sTitle"></h1><p id="sWhat"></p></div><button class="link" id="sList" data-t="sList">All games</button></div>
+<div class="st" id="sBody"><div>
+  <div class="bd"><div class="bar8" id="sBar"><i style="height:50%"></i></div><div id="sBoard"></div></div>
+  <div class="keys"><button id="sFirst" aria-label="First move" data-label="sFirst">«</button><button id="sPrev" aria-label="Back" data-label="sPrev">‹</button><button id="sNext" aria-label="Forward" data-label="sNext">›</button><button id="sLast" aria-label="Last move" data-label="sLast">»</button><button id="sFlip" aria-label="Turn the board" data-label="sFlip">⇅</button></div>
+  <div id="sMoves"></div>
+</div><div>
+  <div aria-live="polite"><h2 id="sHead"></h2><div id="sText"></div></div><div class="act" style="margin-top:8px"><button id="sTrain" data-t="sTrain" hidden>Train this position</button><button class="alt" id="sBack" data-t="sBack" hidden>Back to the game</button></div>
+  <div class="eng"><div class="top2"><span id="sDepth"></span><button class="link" id="sOn" style="min-height:36px"></button></div><div id="sLines"></div></div>
+  <div style="margin-top:14px"><svg id="sGraph" role="img" aria-label="Winning chance through the game" data-label="sGraph"></svg></div><p id="sRead" style="font-size:15px;color:var(--soft);margin:4px 0 0"></p>
+  <p id="sFullText" style="font-size:15px;color:var(--soft);margin:16px 0 0"></p><button class="link" id="sFull" hidden></button>
+</div></div></div>
+</main>
+<main id="openings" hidden>
+<style>
+.op{border-bottom:1px solid var(--line)}.op summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 16px;padding:14px 0;cursor:pointer;list-style:none}.op summary::-webkit-details-marker{display:none}.op b{font-size:18px}.op small{grid-column:1/-1;font-size:15px;color:var(--soft)}.op .wdl{grid-column:1/-1;display:flex;height:10px;border-radius:5px;overflow:hidden;margin-top:6px;gap:2px}.wdl i{display:block}.wdl .W{background:var(--ok)}.wdl .D{background:var(--soft)}.wdl .L{background:var(--red)}.op ul{margin:0 0 10px;padding-inline-start:1.2em}.op li{margin:4px 0}.op .act{margin:0 0 18px}
+</style>
+<section class="sec tint"><div class="in"><h1 style="font-size:30px;margin-bottom:6px" data-t="oTitle">Your openings</h1><p data-t="oText">The ones that go worst for you come first, compared with your own average: fewer points, and more mistakes before move 15.</p><div class="pick" id="oPick" style="margin:0"></div></div></section>
+<section class="sec" style="padding-top:14px"><div class="in"><p id="oMsg" role="status"></p><div id="oList"></div></div></section>
 </main>
 <main id="me" hidden>
 <style>

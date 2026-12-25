@@ -266,24 +266,45 @@ export function addGame(db, r) {
 }
 export const emptyDb = () => ({ games: [], errors: [], safe: [] });
 
+export const fensOf = moves => { const c = new Chess(), f = [c.fen()]; for (const u of moves) { c._makeMove(find(c, u)); f.push(c.fen()); } return f; };
+// one number per position, seen from White: centipawns, or 10000 minus the moves to mate
+export const pack = s => (s.mate == null ? Math.max(-3000, Math.min(3000, s.cp)) : s.mate === 0 ? 0 : Math.sign(s.mate) * (10000 - Math.abs(s.mate)));
+export const unpack = v => (Math.abs(v) > 9000 ? { cp: null, mate: Math.sign(v) * (10000 - Math.abs(v)) } : { cp: v, mate: null });
 // scores every position, re-checks each suspected mistake deeper, then names it
-export async function analyseGame(g, engine, { quick = 30000, deep = 100000, onMove } = {}) {
-  const c = new Chess(), fens = [c.fen()];
-  for (const u of g.moves) { c._makeMove(find(c, u)); fens.push(c.fen()); }
-  const seen = {}, at = async k => (seen[k] ??= await engine.score(fens[k], quick)), white = g.me === 'w', errors = []; let safe = null, n = 0;
-  for (let k = white ? 0 : 1; k < g.moves.length; k += 2) {
-    onMove?.(k / g.moves.length); n++;
+// foe: also count the opponent's mistakes, by the same rules, to compare with. mine: false does only that.
+export async function analyseGame(g, engine, { quick = 30000, deep = 100000, onMove, foe = false, mine = true } = {}) {
+  const fens = fensOf(g.moves), seen = {}, at = async k => (seen[k] ??= await engine.score(fens[k], quick)), errors = [], f = {}; let safe = null, n = 0, step = 0;
+  for (const side of [mine && g.me, foe && other(g.me)]) for (let k = side === 'w' ? 0 : 1; side && k < g.moves.length; k += 2) {
+    const own = side === g.me, white = side === 'w'; onMove?.(++step / g.moves.length); if (own) n++;
     if (legal(new Chess(fens[k], { skipValidation: true })).length < 2) continue;
     const a = await at(k), b = await at(k + 1), d = chance(a, white) - chance(b, white);
-    if (d < THRESHOLD || a.pv[0] === g.moves[k]) { if (k >= 14 && d < 3 && chance(b, white) > 25 && quietTrap(fens[k + 1], b, g.me) && (!safe || Math.random() < .3)) safe = { fen: fens[k], mv: g.moves[k] }; continue; }
-    const a2 = await engine.score(fens[k], deep), b2 = await engine.score(fens[k + 1], deep), p0 = chance(a2, white), p1 = chance(b2, white);
+    if (d < THRESHOLD || a.pv[0] === g.moves[k]) { if (own && k >= 14 && d < 3 && chance(b, white) > 25 && quietTrap(fens[k + 1], b, g.me) && (!safe || Math.random() < .3)) safe = { fen: fens[k], mv: g.moves[k] }; continue; }
+    const a2 = await engine.score(fens[k], deep), b2 = await engine.score(fens[k + 1], deep), p0 = chance(a2, white), p1 = chance(b2, white); seen[k] = a2; seen[k + 1] = b2;
     if (p0 - p1 < THRESHOLD || a2.pv[0] === g.moves[k] || (b2.over && b2.mate != null)) continue;
-    const kind = classify(fens[k], g.moves[k], a2, b2, k), left = g.clock[k] ?? null, prev = k >= 2 ? g.clock[k - 2] : g.init;
+    const kind = classify(fens[k], g.moves[k], a2, b2, k); if (!own) { const x = (f[kind.kind] ||= [0, 0]); x[0]++; x[1] += Math.round(p0) - Math.round(p1); continue; }
+    const left = g.clock?.[k] ?? null, prev = k >= 2 ? g.clock?.[k - 2] : g.init;
     errors.push({ id: g.id + '-' + k, g: g.id, t: g.t, ply: k, fen: fens[k], mv: g.moves[k], best: a2.pv.slice(0, 6), reply: b2.pv.slice(0, 6), p0: Math.round(p0), p1: Math.round(p1), ...kind, left: left == null ? null : Math.round(left), spent: left == null || prev == null ? null : +Math.max(0, prev - left + g.inc).toFixed(1), ok: await engine.good(fens[k], deep) });
   }
-  const { moves, clock, init, inc, ...keep } = g;
-  return { game: { ...keep, n }, errors, safe: safe && { id: g.id + '-safe', g: g.id, t: g.t, ...safe } };
+  const { moves, clock, init, inc, ...keep } = g, ev = []; let v = 20; for (let k = 0; k < fens.length; k++) { if (seen[k]) v = seen[k].over && seen[k].mate != null ? Math.sign(seen[k].mate) * 9999 : pack(seen[k]); ev.push(v); }
+  return { game: { ...keep, ...(mine && { n }), m: moves.join(' '), ev, ...(foe && { f }) }, errors, safe: safe && { id: g.id + '-safe', g: g.id, t: g.t, ...safe } };
 }
+// the moves of one game we only have the result of
+export async function movesOf(p, g, get = fetch) {
+  if (g.id.startsWith('li')) { const r = await get(`https://lichess.org/game/export/${g.id.slice(2)}?clocks=false&evals=false&opening=false`, { headers: { Accept: 'application/json' } }); if (!r.ok) throw new Error('li ' + r.status); const c = new Chess(); for (const s of (await r.json()).moves.split(' ')) c.move(s); return moveList(c); }
+  const d = new Date(g.t * 1000), r = await get(`https://api.chess.com/pub/player/${p.cc.toLowerCase()}/games/${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`); if (!r.ok) throw new Error('cc ' + r.status);
+  const x = (await r.json()).games.find(x => 'cc' + x.url.split('/').pop() === g.id); if (!x) return null; const c = new Chess(); c.loadPgn(x.pgn); return moveList(c);
+}
+// you against the people you played, over the same games: how often each mistake happens to both
+export function versus(db, last = 400) {
+  const G = db.games.filter(g => g.f).slice(-last), n = G.length; if (n < 30) return null; const mine = new Map(G.map(g => [g.id, {}])); for (const e of db.errors) { const x = mine.get(e.g); if (x) x[e.kind] = (x[e.kind] || 0) + 1; }
+  const of = {}; for (const k of KINDS) { const d = G.map(g => (mine.get(g.id)[k] || 0) - (g.f[k]?.[0] || 0)), m = d.reduce((a, b) => a + b, 0) / n, se = Math.sqrt(d.reduce((a, b) => a + (b - m) ** 2, 0) / n / (n - 1)); of[k] = { me: G.reduce((a, g) => a + (mine.get(g.id)[k] || 0), 0) / n, foe: G.reduce((a, g) => a + (g.f[k]?.[0] || 0), 0) / n, z: se ? m / se : 0 }; }
+  return { n, of };
+}
+// how well a side played, 0 to 100, from the winning chance each move gave away (the formula Lichess publishes)
+export function accuracy(ev, white) { let s = 0, n = 0; for (let k = white ? 0 : 1; k + 1 < ev.length; k += 2) { const d = Math.max(0, chance(unpack(ev[k]), white) - chance(unpack(ev[k + 1]), white)); s += Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * d) - 3.1669)); n++; } return n ? s / n : null; }
+// a short stable name for a position, whatever the move order that led to it
+export function spot(fen) { let h = 0x811c9dc5, g = 5381; for (const c of fen.split(' ').slice(0, 3).join(' ')) { h = Math.imul(h ^ c.charCodeAt(0), 0x01000193); g = (Math.imul(g, 33) + c.charCodeAt(0)) | 0; } return (h >>> 0).toString(36) + ((g >>> 0) % 1296).toString(36); }
+export function openingOf(fens, names) { for (let k = Math.min(fens.length - 1, 36); k > 0; k--) { const x = names[spot(fens[k])]; if (x) return { eco: x.slice(0, 3), name: x.slice(4), ply: k }; } return null; }
 // the opponent has captures here, but none of them wins anything
 export function quietTrap(fen, after, me) {
   const c = new Chess(fen, { skipValidation: true }), caps = legal(c).filter(isCap);
