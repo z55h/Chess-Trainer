@@ -27,10 +27,10 @@ export async function openGame(g, ply = 0) {
 }
 // Stockfish stops at a position that cannot exist, so those are turned down first
 const real = f => { const c = new Chess(f), b = f.split(' ')[0], n = x => b.split(x).length - 1, t = c.turn(), side = l => n(l[0]) + Math.max(0, n(l[1]) - 2) + Math.max(0, n(l[2]) - 2) + Math.max(0, n(l[3]) - 2) + Math.max(0, n(l[4]) - 1) <= 8; return side('PNBRQ') && side('pnbrq') && !c.isAttacked(c.findPiece({ type: 'k', color: t === 'w' ? 'b' : 'w' })[0], t); };
-export function openText(text) {                                 // a PGN or a FEN. false when it is neither
+export function openText(text, { side = 'w', ply = 0 } = {}) {                                 // a PGN or a FEN. false when it is neither
   const t = text.trim(); if (!t) return false;
   try { const c = new Chess(t); if (!real(c.fen())) return false; X.view('study'); start({ moves: [], from: c.fen(), me: c.turn(), up: c.turn() }, 0); return true; } catch { /* not a position */ }
-  try { const c = new Chess(); c.loadPgn(t); const h = c.history({ verbose: true }), H = c.getHeaders?.() || {}; if (!h.length || !real(h[0].before)) return false; X.view('study'); start({ moves: h.map(m => m.from + m.to + (m.promotion || '')), from: h[0].before, me: 'w', up: 'w', title: [H.White, H.Black].every(x => x && x !== '?') ? `${H.White} ${T.vs} ${H.Black}` : '' }, 0); return true; } catch { return false; }
+  try { const c = new Chess(); c.loadPgn(t); const h = c.history({ verbose: true }), H = c.getHeaders?.() || {}; if (!h.length || !real(h[0].before)) return false; X.view('study'); start({ moves: h.map(m => m.from + m.to + (m.promotion || '')), from: h[0].before, me: side, up: side, title: [H.White, H.Black].every(x => x && x !== '?') ? `${H.White} ${T.vs} ${H.Black}` : '' }, ply); return true; } catch { return false; }
 }
 export const openEmpty = () => { X.view('study'); start({ moves: [], me: 'w', up: 'w' }, 0); };
 function walk(from, moves) { if (!from || from === new Chess().fen()) return fensOf(moves); const c = new Chess(from), f = [c.fen()]; for (const u of moves) { c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); f.push(c.fen()); } return f; }

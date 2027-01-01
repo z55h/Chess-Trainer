@@ -1,12 +1,14 @@
 import { Chess } from './vendor/chess.js';
 import { Board } from './board.js';
-import { Engine, KINDS, WINDOW, ENOUGH, SURE, SPEEDS, rates, plan, rival, find, exchange, explain, poisoned, takesBack, chance, goodName, findPlayer, missing, lastOf, analyseGame, keyOf, versus, fensOf, openingOf, unpack, wide, LEAST, MOST, USUAL } from './core.js';
+import { Engine, KINDS, WINDOW, ENOUGH, SURE, SPEEDS, rates, plan, rival, find, exchange, explain, poisoned, takesBack, chance, goodName, findPlayer, missing, lastOf, analyseGame, keyOf, versus, fensOf, openingOf, spot, unpack, wide, LEAST, MOST, USUAL } from './core.js';
 import * as store from './store.js';
 import * as A from './account.js';
 import { T, dress, switchLang } from './text.js';
 import * as study from './study.js';
 import * as E from './live.js';
 import { count, counting } from './health.js';
+import { playThrough } from './play.js';
+import * as O from './openings.js';
 const { answer, today } = store;
 
 const $ = id => document.getElementById(id), n2 = x => x.toFixed(2), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), mv = s => `<bdi>${esc(s)}</bdi>`;
@@ -225,7 +227,7 @@ let ret = 'home'; async function train(kind, items = build(kind), from = 'home')
 let here = null, popped = false; function trail(v) { if (v === here) return; const s = { v }; if (!here || popped) history.replaceState(s, ''); else history.pushState(s, ''); here = v; }
 addEventListener('popstate', e => {
   const open = document.querySelector('dialog[open]'); if (open) { history.pushState({ v: here }, ''); return; }
-  let v = e.state?.v; if (!v) return; if (v === 'train') v = ret; if (v !== 'start' && !db && !(v === 'study' && study.isOpen())) v = 'start'; if (v === 'study' && !study.isOpen()) v = 'games';
+  let v = e.state?.v; if (!v) return; if (v === 'train') v = ret; if (!['start', 'openings'].includes(v) && !db && !(v === 'study' && study.isOpen())) v = 'start'; if (v === 'study' && !study.isOpen()) v = 'games';
   popped = true; try { if (v === 'start') startPage(); else { view(v); if (v === 'study') study.resume(); } } finally { popped = false; }
 });
 function view(v) {
@@ -248,14 +250,55 @@ let naming = false; async function nameGames() {
 }
 
 // ---------- your openings ----------
-let side = 'w'; function openings() {
-  $('oPick').innerHTML = ['w', 'b'].map(k => `<button type="button" class="alt" data-k="${k}" aria-pressed="${k === side}">${T.oSide[k]}</button>`).join(''); const early = {}; for (const e of db.errors) if (e.ply < 30) (early[e.g] ||= []).push(e);
+let side = 'w', tab = 'learn'; function openings() {
+  const mine = tab === 'mine' && !!db; $('oBack').hidden = !!db; $('oTab').hidden = !db; $('oText').textContent = mine ? T.oText : T.lText; $('oLearn').hidden = mine; $('oList').hidden = !mine; $('oMsg').textContent = ''; $('oPick').innerHTML = ['w', 'b'].map(k => `<button type="button" class="alt" data-k="${k}" aria-pressed="${k === side}">${T.oSide[k]}</button>`).join('');
+  $('oTab').innerHTML = ['learn', 'mine'].map(k => `<button type="button" class="alt" data-k="${k}" aria-pressed="${(k === 'mine') === mine}">${T.lTab[k]}</button>`).join(''); if (mine) results(); else lessons();
+}
+function results() {
+  const early = {}; for (const e of db.errors) if (e.ply < 30) (early[e.g] ||= []).push(e);
   const by = new Map(); for (const g of db.games) if (g.me === side && g.o) { const name = g.o.slice(4), fam = name.split(':')[0]; if (!by.has(fam)) by.set(fam, []); by.get(fam).push(g); }
   const pts = l => l.reduce((a, g) => a + (g.res === 'W' ? 1 : g.res === 'D' ? .5 : 0), 0), L = [...by].map(([fam, l]) => ({ fam, l, s: pts(l) / l.length, bad: l.flatMap(g => early[g.id] || []), mid: l.filter(g => g.ev?.length > 24).map(g => chance(unpack(g.ev[24]), side === 'w')) })); const N = Math.max(1, L.reduce((a, x) => a + x.l.length, 0)), avg = L.reduce((a, x) => a + x.s * x.l.length, 0) / N, usual = L.reduce((a, x) => a + x.bad.length, 0) / N, cost = x => x.l.length * (avg - x.s) + (x.bad.length - usual * x.l.length) / 4; L.sort((a, b) => cost(b) - cost(a));
   const many = L.filter(x => x.l.length >= 3), few = L.filter(x => x.l.length < 3), left = db.games.some(g => g.o == null); $('oMsg').textContent = L.length ? '' : left ? T.oWait : T.gNone;
-  const row = x => { const c = k => x.l.filter(g => g.res === k).length, v = new Map(); for (const g of x.l) { const n = g.o.slice(4); if (!v.has(n)) v.set(n, []); v.get(n).push(g); } return `<details class="op"><summary><b>${esc(x.fam)}</b><span>${T.oScore(mv(Math.round(x.s * 100) + '%'), games(x.l.length))}</span><small>${T.oBad(mv(n2(x.bad.length / x.l.length)))}${x.mid.length ? ' ' + T.oMid(mv(Math.round(x.mid.reduce((a, b) => a + b, 0) / x.mid.length) + '%')) : ''}</small><span class="wdl">${['W', 'D', 'L'].map(k => (c(k) ? `<i class="${k}" style="flex:${c(k)}"></i>` : '')).join('')}</span></summary>${v.size > 1 ? `<ul>${[...v].sort((a, b) => b[1].length - a[1].length).slice(0, 6).map(([n, l]) => `<li>${esc(n.includes(':') ? n.slice(n.indexOf(':') + 2) : T.oMain)}: ${T.oScore(mv(Math.round(pts(l) / l.length * 100) + '%'), games(l.length))}</li>`).join('')}</ul>` : ''}<div class="act">${x.bad.length ? `<button data-fam="${esc(x.fam)}">${T.oTrain(T.mistakes(x.bad.length))}</button>` : ''}<button class="alt" data-g="${esc(x.l.at(-1).id)}">${T.oLast}</button></div></details>`; };
+  const row = x => { const c = k => x.l.filter(g => g.res === k).length, v = new Map(); for (const g of x.l) { const n = g.o.slice(4); if (!v.has(n)) v.set(n, []); v.get(n).push(g); } return `<details class="op"><summary><b>${esc(x.fam)}</b><span>${T.oScore(mv(Math.round(x.s * 100) + '%'), games(x.l.length))}</span><small>${T.oBad(mv(n2(x.bad.length / x.l.length)))}${x.mid.length ? ' ' + T.oMid(mv(Math.round(x.mid.reduce((a, b) => a + b, 0) / x.mid.length) + '%')) : ''}</small><span class="wdl">${['W', 'D', 'L'].map(k => (c(k) ? `<i class="${k}" style="flex:${c(k)}"></i>` : '')).join('')}</span></summary>${v.size > 1 ? `<ul>${[...v].sort((a, b) => b[1].length - a[1].length).slice(0, 6).map(([n, l]) => `<li>${esc(n.includes(':') ? n.slice(n.indexOf(':') + 2) : T.oMain)}: ${T.oScore(mv(Math.round(pts(l) / l.length * 100) + '%'), games(l.length))}</li>`).join('')}</ul>` : ''}<div class="act">${x.bad.length ? `<button data-fam="${esc(x.fam)}">${T.oTrain(T.mistakes(x.bad.length))}</button>` : ''}${guideOf(x.fam) ? `<button class="alt" data-learn="${esc(guideOf(x.fam))}">${T.lThis}</button>` : ''}<button class="alt" data-g="${esc(x.l.at(-1).id)}">${T.oLast}</button></div></details>`; };
   $('oList').innerHTML = many.map(row).join('') + (few.length ? `<details class="op"><summary><b>${T.oFew}</b><span>${games(few.reduce((a, x) => a + x.l.length, 0))}</span></summary>${few.map(row).join('')}</details>` : ''); openings.of = Object.fromEntries(L.map(x => [x.fam, x.bad])); if (left) nameGames().then(x => x && !$('openings').hidden && openings());
 }
+
+// ---------- learning an opening ----------
+let book = null, shownLines = 40; const opened = new Set(), guideOf = fam => book?.guides.find(g => g.side === side && g.of.includes(fam))?.id, cardOf = l => store.progress.cards[l.key], isDue = l => { const c = cardOf(l); return !!c && c.due <= Date.now(); };
+const state = l => { const c = cardOf(l); return !c ? `<span>${T.lNew}</span>` : isDue(l) ? `<span class="due">${T.lAgainDue}</span>` : `<span class="ok">${T.lOk}</span>`; };
+async function lessons() {
+  if (!book) { $('oLearn').hidden = true; $('oMsg').textContent = T.moment; try { book = await O.load(); } catch (x) { count('openings', x); if (!$('openings').hidden) $('oMsg').textContent = T.lBad; return; } if (!$('openings').hidden) openings(); return; }
+  const late = dueLines(); $('lDueBox').hidden = !late.length; $('lDue').textContent = T.lDue(late.length);
+  $('lList').innerHTML = book.guides.filter(g => g.side === side).map(g => `<details class="op" data-id="${g.id}"${opened.has(g.id) ? ' open' : ''}><summary><b><bdi>${esc(g.name)}</bdi></b><span>${T.lKnown(mv(g.all.filter(l => cardOf(l)?.box > 0).length), mv(g.all.length))}</span><small>${O.tidy(g.idea[O.here])}</small></summary><p><b>${T.lPlanYou}</b>${O.tidy(g.you[O.here])}</p><p><b>${T.lPlanThey}</b>${O.tidy(g.they[O.here])}</p><div style="margin-bottom:18px">${g.lines.map(l => `<button class="ln" data-l="${esc(l.key)}"><b><bdi>${esc(l.name)}</bdi></b>${state(l)}${l.trap ? `<small>${T.lTrap}</small>` : ''}</button>${l.mid ? `<button class="ln mid" data-l="${esc(l.mid.key)}"><b>${T.lMid}</b>${state(l.mid)}<small>${T.lMidText}</small></button>` : ''}`).join('')}</div></details>`).join(''); library();
+}
+const dueLines = () => [...book.guides.flatMap(g => g.all), ...book.lines.w, ...book.lines.b].filter(isDue).sort((a, b) => cardOf(a).due - cardOf(b).due);
+const row = (l, whole) => `<button class="ln" data-l="${esc(l.key)}"><b><bdi>${esc(whole ? l.name : O.rest(l.name) || T.lMain)}</bdi></b>${state(l)}<small><bdi>${esc(l.text)}</bdi>${l.chance == null ? '' : `<br>${T.lEnd(mv(l.chance + '%'))}`}</small></button>`;
+function library() {
+  const q = $('lFind').value.trim().toLowerCase().replace(/\d+\.+\s*/g, '').replace(/\s+/g, ' '), L = book.lines[side]; let more = false;
+  if (q.length > 1) { const w = q.split(' '), l = L.filter(x => x.text.toLowerCase().startsWith(q) || w.every(k => x.name.toLowerCase().includes(k))); more = l.length > shownLines; $('lRest').innerHTML = l.slice(0, shownLines).map(x => row(x, true)).join('') || `<p>${T.lNone}</p>`; }
+  else { const by = new Map(); for (const l of L) { const f = O.family(l.name); by.set(f, (by.get(f) || 0) + 1); } const l = [...by].sort((a, b) => b[1] - a[1]); more = l.length > shownLines; $('lRest').innerHTML = l.slice(0, shownLines).map(([f, k]) => `<details class="op" data-fam="${esc(f)}"${opened.has(f) ? ' open' : ''}><summary><b><bdi>${esc(f)}</bdi></b><span>${T.lLines(k)}</span></summary><div>${opened.has(f) ? linesOf(f) : ''}</div></details>`).join(''); }
+  $('lMore').hidden = !more;
+}
+const family = f => book.lines[side].filter(l => O.family(l.name) === f), linesOf = f => family(f).map(l => row(l)).join('');
+// a line, played through: first with every move shown, then from memory. list: what comes after it
+async function learn(l, list, show = !(cardOf(l)?.box > 0)) {
+  ret = 'openings'; const my = ++session; view('train'); $('play').hidden = false; $('done').hidden = true; $('dots').innerHTML = ''; ask(T.moment); buttons([]); local().catch(() => {}); const names = await study.openingNames(); await stay(my);
+  const u = [], from = new Chess(); for (const m of l.before || []) from.move(m.san); const start = from.fen(); { const c = new Chess(start); for (const m of l.moves) { const x = c.move(m.san); u.push(x.from + x.to + (x.promotion || '')); } } const marks = l.moves.map((m, k) => k).filter(k => (k % 2 === 0) === (l.side === from.turn())).map(() => ''), dots = i => $('dots').innerHTML = marks.map((m, j) => `<i class="${m || (j === i ? 'c' : '')}"></i>`).join(''); let n = 0; dots(0);
+  const page = { board, ask, played, wrong, pause, at, after, legal, san, mv, stay: () => stay(my) }, o = { fen: start, side: l.side, show, idea: l.before ? mv(l.name) : '',
+    step: (fen, k) => { if (k >= u.length) return null; const x = names[spot(fen)]; if (x && !l.before) o.idea = mv(x.slice(4)); return { u: u[k], why: book.why(l.side, fen, l.moves[k].san), k }; },
+    at: (k, slip) => { marks[n++] = slip ? 'n' : 'y'; dots(n); },
+    check: async (fen, v, s) => { const name = mv(san(fen, v)), x = names[spot(after(fen, v).fen())]; if (x) return { note: T.lNamed(name, mv(x.slice(4))) }; ask(T.checking); const j = await judge(fen, v, s.u); await stay(my); if (!j) return { note: T.lOther(name) }; if (j.ok) return { note: T.lGood(name) }; const e = await explained(fen, v, u.slice(s.k), j.a, j.mate); return { title: T.mistake(name), text: `${e.text} ${T.falls(wm(j.pb), wm(j.pu))}`, follow: e.follow }; } };
+  if (l.ideas && show) for (const [i, x] of l.ideas.entries()) { board.orient(l.side); board.show(from, { instant: true }); board.arrows(x.arrows); ask(T.lIdea(i + 1, l.ideas.length), O.tidy(x.why[O.here]), mv(l.name)); await next(i < l.ideas.length - 1 ? T.next : T.lPlan); await stay(my); }
+  const r = await playThrough(page, o); if (!show) answer(l.key, !r.slips); const i = list.indexOf(l), then = list[i + 1], last = names[spot(r.fen)];
+  ask(show ? T.lSeen : r.slips ? T.lSlips(r.slips) : T.lDone, [l.end?.[O.here] && O.tidy(l.end[O.here]), !show && r.slips && T.lSlipText].filter(Boolean).join(' '), mv(last && !l.before ? last.slice(4) : l.name), show || r.slips ? '' : 'good'); if (!show) store.sync().catch(() => {});
+  const memory = [T.lMemory, () => learn(l, list, false)], after1 = then && [then.before === l.moves ? T.lToMid : T.lNext, () => learn(then, list)], study1 = [T.lStudy, () => { const all = [...(l.before || []), ...l.moves]; study.openText(all.map((x, k) => (k % 2 ? '' : k / 2 + 1 + '. ') + x.san).join(' '), { side: l.side, ply: all.length }); }];
+  buttons([...(show ? [memory] : r.slips ? [[T.tryAgain, () => learn(l, list, false)]] : []), ...(after1 ? [after1] : []), ...(show ? [] : [[T.lSee, () => learn(l, list, true)]]), study1, [T.lBack, () => view('openings')]].map(([t, f], k) => [t, f, k ? 'alt' : '']));
+}
+$('oTab').onclick = e => { const b = e.target.closest('button'); if (b) { tab = b.dataset.k; openings(); } }; $('oBack').onclick = () => startPage(); $('aLearn').onclick = () => view('openings'); $('lDue').onclick = () => { const l = dueLines(); if (l.length) learn(l[0], l, false); };
+const find1 = key => [...book.guides.flatMap(g => g.all), ...book.lines[side]].find(l => l.key === key);
+$('oLearn').onclick = e => { const b = e.target.closest('[data-l]'); if (!b) return; const l = find1(b.dataset.l); learn(l, l.list || family(O.family(l.name))); };
+$('oLearn').addEventListener('toggle', e => { const d = e.target, k = d.dataset.id || d.dataset.fam; if (!k) return; if (d.open) opened.add(k); else opened.delete(k); const box = d.dataset.fam && d.lastElementChild; if (box && d.open && !box.firstChild) box.innerHTML = linesOf(k); }, true);
+$('lFind').oninput = () => { shownLines = 40; library(); }; $('lMore').onclick = () => { shownLines += 60; library(); };
 
 // ---------- start: which site, which name ----------
 let found = null; const tell = t => $('startMsg').textContent = t;
@@ -329,7 +372,7 @@ $('saved').onclick = e => { const b = e.target.closest('button'); if (!b) return
 $('change').onclick = () => startPage(); $('types').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.q !== me.speed) open({ name: me.name, ...(me.cc && { cc: me.cc }), ...(me.li && { li: me.li }), speed: b.dataset.q }); }; $('toMe').onclick = () => view('me'); $('toHome').onclick = () => view('home'); $('toGames').onclick = () => view('games'); $('toOpen').onclick = () => view('openings');
 $('gPick').onclick = e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.k; shown = 30; gamesPage(); } }; $('gMore').onclick = () => { shown += 50; gamesPage(); }; $('gList').onclick = e => { const b = e.target.closest('[data-g]'); if (b) study.openGame(db.games.find(g => g.id === b.dataset.g)); };
 const paste = (box, msg) => () => { const ok = study.openText($(box).value); if ($(box).value.trim()) count('paste', ok ? 'ok' : 'unreadable'); $(msg).textContent = ok ? '' : T.gBad; }; $('gGo').onclick = paste('gPaste', 'gMsg'); $('aGo').onclick = paste('aPaste', 'aMsg'); $('aEmpty').onclick = () => study.openEmpty(); $('gEmpty').onclick = () => study.openEmpty();
-$('oPick').onclick = e => { const b = e.target.closest('button'); if (b) { side = b.dataset.k; openings(); } }; $('oList').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.g) return study.openGame(db.games.find(g => g.id === b.dataset.g)); train(null, due(openings.of[b.dataset.fam], x => x.id).slice(0, 10).map(x => ({ id: x.id, err: x })), 'openings'); };
+$('oPick').onclick = e => { const b = e.target.closest('button'); if (b) { side = b.dataset.k; shownLines = 40; openings(); } }; $('oList').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.g) return study.openGame(db.games.find(g => g.id === b.dataset.g)); if (b.dataset.learn) { tab = 'learn'; opened.add(b.dataset.learn); openings(); return document.querySelector(`#lList [data-id="${b.dataset.learn}"]`)?.scrollIntoView(); } train(null, due(openings.of[b.dataset.fam], x => x.id).slice(0, 10).map(x => ({ id: x.id, err: x })), 'openings'); };
 $('start-train').onclick = () => train(plan(cur()).focus.kind); $('scan').onclick = async () => { if (!job) { show(null); return scan(); } const d = db, p = me; job = 0; delete d.want; if (d.games.length) d.full = true; await store.saveDb(p, d); if (me !== p) return; scanText(0); $('nOpen').hidden = false; $('runBox').hidden = true; home(); if (d.games.length < ENOUGH) say(T.stopped); }; $('quit').onclick = $('back').onclick = () => view(ret); $('again').onclick = () => train(current);
 $('peek').onclick = () => train(peekItem.kind, [{ id: peekItem.id, err: peekItem }]);
 $('queue').onclick = e => { const b = e.target.closest('button'); if (b) train(b.dataset.k); };

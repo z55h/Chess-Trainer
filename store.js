@@ -13,13 +13,14 @@ const host = /^([\w-]+)\.github\.io$/.exec(location.hostname), repo = host ? `${
 export const live = !!repo, sourceLink = repo && `https://github.com/${repo}`, siteLink = () => location.origin + location.pathname;
 
 // ----- players used on this device -----
-const blank = () => ({ cards: {}, days: {}, saved: {} }); export let progress = blank(); let who, now;
+const blank = () => ({ cards: {}, days: {}, saved: {} }); // before anyone gave a name, progress waits on the device and joins the first player opened
+export let progress = { ...blank(), ...small.get('ct.progress', {}) }; let who, now;
 export const players = () => small.get('ct.players', []), active = () => players()[0] || null;
 export async function remember(p) {
   p.key = keyOf(p); const l = players(), old = l.find(x => x.key === p.key); p.start ??= old?.start ?? Math.floor(Date.now() / 1000); if (!isKey(p.secret || '')) p.secret = isKey(old?.secret || '') ? old.secret : await newKey();
   p.used = l[0]?.key === p.key && old.used || Date.now(); small.set('ct.players', [p, ...l.filter(x => x.key !== p.key)]); navigator.storage?.persist?.().catch(() => {}); return p;
 }
-export async function wipe(p) { for (const k of ['db:', 'progress:', 'sync:']) await erase(k + p.key); small.set('ct.players', players().filter(x => x.key !== p.key)); }
+export async function wipe(p) { if (!who || who.key === p.key) { who = null; progress = blank(); small.set('ct.progress', null); } for (const k of ['db:', 'progress:', 'sync:']) await erase(k + p.key); small.set('ct.players', players().filter(x => x.key !== p.key)); }
 export async function wipeAll() { clearTimeout(timer); timer = 0; now = null; for (const p of players()) await wipe(p); await erase('sync:'); small.set('ct.view', null); }
 // the saved result this device was last looking at
 export const lastView = () => { const v = small.get('ct.view', null); return v?.key === who?.key && progress.saved[v.id] && !progress.saved[v.id].gone ? v.id : null; }, setView = id => small.set('ct.view', id && { key: who.key, id });
@@ -41,7 +42,7 @@ export async function openProgress(p) {
   who = p; progress = { ...blank(), ...await read('progress:' + p.key, {}) };
   const old = small.get('ct.progress', null); if (old) { merge(progress, old); await write('progress:' + p.key, progress); small.set('ct.progress', null); small.set('ct.local', null); }
 }
-export const saveProgress = () => { later(); return write('progress:' + who.key, progress); };
+export const saveProgress = () => { if (!who) { small.set('ct.progress', progress); return; } later(); return write('progress:' + who.key, progress); };
 export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export function answer(id, right) {
   const c = progress.cards[id] || { box: 0 }; c.box = right ? Math.min(c.box + 1, STEPS.length - 1) : 0; c.at = Date.now(); c.due = right ? c.at + STEPS[c.box] * DAY - DAY / 4 : c.at; progress.cards[id] = c;
