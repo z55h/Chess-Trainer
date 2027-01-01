@@ -10,8 +10,9 @@ if (process.argv.includes('--check')) {
 }
 const EACH = 48, BANDS = [1000, 1400, 1800, 2200], of = {}; let n = 0;      // positions for one endgame, spread over how hard they are
 for await (const l of readline.createInterface({ input: process.stdin })) {
-  const [id, fen, moves, rating, dev, liked, plays, themes] = l.split(','); if (!/endgame/i.test(themes || '') || +dev > 90 || +liked < 85 || +plays < 300) continue; n++;
-  const won = /\bcrushing\b/.test(themes), held = /\bequality\b/.test(themes); if ((!won && !held) || /\bmateIn[123]\b/.test(themes)) continue;
+  const [id, fen, moves, rating, dev, liked, plays, themes] = l.split(','); if (!/endgame/i.test(themes || '') || +plays < 20) continue; n++;
+  const won = /\bcrushing\b/.test(themes), held = /\bequality\b/.test(themes); if (+dev > (held ? 130 : 90) || +liked < (held ? 50 : 85) || (!held && +plays < 300)) continue;      // draws to hold are rarer and played less
+  if ((!won && !held) || /\bmateIn[123]\b/.test(themes)) continue;
   const b = boardOf(fen), first = moves.split(' ')[0], me = fen.split(' ')[1] === 'w' ? 'b' : 'w'; push(b, first); const e = endingOf(b, me), goal = won ? 'w' : 'h'; if (!e || (e.goal && e.goal !== goal) || byId[e.id].mate) continue;
   const c = new Chess(fen); c.move({ from: first.slice(0, 2), to: first.slice(2, 4), promotion: first[4] }); (of[e.id] ||= []).push({ id, fen: c.fen(), rating: +rating, goal, good: +liked + Math.min(20, Math.log2(+plays)) });
 }

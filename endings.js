@@ -58,7 +58,7 @@ export function endingOf(b, me) {
   if (!(m.p + t.p)) return null;
   if (a === 'r' && z === 'r') return m.p + t.p > 1 ? { id: 'rooks' } : m.p ? { id: 'lucena', goal: 'w' } : { id: 'philidor', goal: 'h' };
   if (a === 'q' && z === 'q') return { id: 'queens' };
-  if (pieces(m) === 1 && pieces(t) === 1 && 'bn'.includes(a) && 'bn'.includes(z)) return { id: a === 'b' && z === 'b' && shade[me][0] !== shade[other(me)][0] ? 'opposite' : 'minor' };
+  if (pieces(m) === 1 && pieces(t) === 1 && 'bn'.includes(a) && 'bn'.includes(z)) return a === 'b' && z === 'b' && shade[me][0] !== shade[other(me)][0] ? { id: 'opposite', goal: 'h' } : { id: 'minor' };
   return null;
 }
 
