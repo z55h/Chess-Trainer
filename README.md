@@ -5,7 +5,7 @@ A chess trainer that works on one mistake at a time. Enter your Chess.com or Lic
 - **Private:** each player's results are shown only to them. There is no ranking and no public page.
 - **Deep analysis:** open any of your games, or paste a PGN or a FEN. full-size Stockfish 19 keeps going deeper for as long as you stay on a position, on several cores. It is one 94 MB download per device and is used everywhere on the site. Nothing waits for it: a light build works from the first second, and the full one takes over when it is there. Devices that cannot run it keep the light one. Common positions also show the much deeper analysis Lichess shares.
 - **Why a move is wrong:** every mistake is explained from the position itself, both in training and in analysis.
-- **Openings:** learn one by playing it through on the board. 14 popular openings are explained move by move, with both sides' plans and the usual traps, and every named line on Lichess can be played too. First each move is shown, then you play it from memory, and lines come back for another try. No username needed. With one, you also see your results and early mistakes in each opening you play.
+- **Openings:** learn one by playing it through on the board. 14 popular openings are explained move by move, with both sides' plans and the usual traps, and each goes on into its middlegame: the ideas on the board, then a plan to play. Every named line on Lichess can be played too. First each move is shown, then you play it from memory, and lines come back for another try. No username needed. With one, you also see your results and early mistakes in each opening you play.
 - **Endgames:** 15 endgames in the order to learn them. Pick one and play it through against the site, which tells you when a move gives away the win or the draw. Your own games show which ones you already handle, and the next one on the list is ready for you. With too few endgames in your games, it says so.
 - **You and your opponents:** the same mistakes are counted for the people you played, so you can see what sets you apart at your own level.
 - **Every time control:** all types together by default, or only bullet, blitz, rapid, classical or daily. Switch in Account.
@@ -46,7 +46,7 @@ There is no build step and nothing to install. To try it on your computer, run `
 | `app.js`, `index.html` | The pages and the training |
 | `study.js`, `live.js` | The analysis page and the engine that keeps going deeper |
 | `play.js` | Plays someone through a pattern on the board, move by move |
-| `openings.js`, `data/guides.json` | What there is to learn about openings. After changing the guides, check them with `scripts/guides.mjs` |
+| `openings.js`, `data/guides.json`, `data/middles.json` | What there is to learn about openings. After changing the guides, check them with `scripts/guides.mjs` |
 | `endings.js`, `endgame.js` | The endgames, how they are recognised and judged, and playing them through |
 | `text.js` | Every word on the site, in English and Arabic |
 | `store.js`, `account.js`, `crypto.js` | What is kept on the device and in the account, passkeys, and encryption |
