@@ -18,6 +18,7 @@ export function leave() { run++; reading++; live.look(null); if (phone) live.qui
 export const rest = () => { if ($('study').hidden) live.quit(); };
 // answers from the engine on this page. null when it is not here to ask.
 export const answers = () => (!$('study').hidden && live.big ? live.score : null);
+export const isOpen = () => !!S, resume = () => go(S.ply, true);
 // ---------- opening something ----------
 export async function openGame(g, ply = 0) {
   const my = ++run; X.view('study'); $('sTitle').textContent = T.sLoading; $('sWhat').textContent = ''; $('sBody').hidden = true;

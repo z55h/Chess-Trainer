@@ -3,7 +3,7 @@
 A chess trainer that works on one mistake at a time. Enter your Chess.com or Lichess username and it analyses your games with Stockfish, shows the mistake that costs you the most, trains you on positions from your own games until it happens less in your real games, then moves to the next one.
 
 - **Private:** each player's results are shown only to them. There is no ranking and no public page.
-- **Deep analysis:** open any of your games, or paste a PGN or a FEN. full-size Stockfish 19 keeps going deeper for as long as you stay on a position, on several cores. It is one 94 MB download per device and is used everywhere on the site. A light build stands in while it downloads, and on devices that cannot run it. Common positions also show the much deeper analysis Lichess shares.
+- **Deep analysis:** open any of your games, or paste a PGN or a FEN. full-size Stockfish 19 keeps going deeper for as long as you stay on a position, on several cores. It is one 94 MB download per device and is used everywhere on the site. Nothing waits for it: a light build works from the first second, and the full one takes over when it is there. Devices that cannot run it keep the light one. Common positions also show the much deeper analysis Lichess shares.
 - **Why a move is wrong:** every mistake is explained from the position itself, both in training and in analysis.
 - **Openings:** your results and early mistakes in each opening you play, with a drill for each.
 - **You and your opponents:** the same mistakes are counted for the people you played, so you can see what sets you apart at your own level.
