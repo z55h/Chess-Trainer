@@ -1,0 +1,12 @@
+// A tiny engine that only counts pieces and sees one capture ahead. Quick and always the same, for tests only. Run as a program it speaks like Stockfish.
+import readline from 'node:readline'; import { Chess } from '../vendor/chess.js'; import { Engine } from '../core.js';
+const V = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 }, count = c => c.board().flat().reduce((a, p) => a + (p ? V[p.type] * (p.color === c.turn() ? 1 : -1) : 0), 0);
+const calm = (c, depth) => { let best = count(c); if (!depth) return best; for (const m of c.moves({ verbose: true }).filter(m => m.captured)) { const d = new Chess(m.after); best = Math.max(best, -calm(d, depth - 1)); } return best; };
+function think(fen) { const c = new Chess(fen); return c.moves({ verbose: true }).map(m => { const d = new Chess(m.after); return { u: m.from + m.to + (m.promotion || ''), v: d.isCheckmate() ? 99 : -calm(d, 2) }; }).sort((a, b) => b.v - a.v); }
+function answer(cmd, say, s) {
+  if (cmd === 'uci') say('uciok'); else if (cmd === 'isready') say('readyok'); else if (cmd.startsWith('setoption name MultiPV')) s.multi = +cmd.split(' ').at(-1); else if (cmd.startsWith('position fen ')) s.fen = cmd.slice(13);
+  else if (cmd.startsWith('go')) { const l = think(s.fen); l.slice(0, s.multi || 1).forEach((m, i) => say(`info depth 1 multipv ${i + 1} score cp ${m.v * 100} nodes 1 pv ${m.u}`)); say(`bestmove ${l[0].u}`); }
+}
+export function engineOf() { const s = {}, e = new Engine(c => queueMicrotask(() => answer(c, l => e.line(l), s))); return e; }
+export function games(n, name = 'tester') { const lines = ['e4 e5 Qh5 Nf6 Nc3 Nc6 d3 d6 Bd2 Be7 Nf3 O-O', 'd4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 h6', 'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be2 e5']; return Array.from({ length: n }, (_, i) => JSON.stringify({ id: 'game' + String(i).padStart(4, '0'), variant: 'standard', speed: 'blitz', createdAt: 1798000000000 - i * 36e5, status: 'resign', players: { white: { user: { name: i % 2 ? 'other' : name }, rating: 1500 }, black: { user: { name: i % 2 ? name : 'other' }, rating: 1500 } }, winner: i % 2 ? 'white' : 'black', moves: lines[i % 3], clock: { initial: 300, increment: 0 }, clocks: lines[i % 3].split(' ').map((_, k) => 30000 - k * 200) })).join('\n'); }
+if (process.argv[1]?.endsWith('engine.mjs')) { const s = {}; let left = +process.env.DIE || Infinity; readline.createInterface({ input: process.stdin }).on('line', l => { if (l === 'quit' || (l.startsWith('go') && --left < 0)) process.exit(); answer(l, x => console.log(x), s); }); }

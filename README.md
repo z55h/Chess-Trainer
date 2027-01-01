@@ -3,16 +3,17 @@
 A chess trainer that works on one mistake at a time. Enter your Chess.com or Lichess username and it analyses your games with Stockfish, shows the mistake that costs you the most, trains you on positions from your own games until it happens less in your real games, then moves to the next one.
 
 - **Private:** each player's results are shown only to them. There is no ranking and no public page.
-- **Deep analysis:** open any of your games, or paste a PGN or a FEN. full-size Stockfish 19 keeps going deeper for as long as you stay on a position, on several cores. It is one 94 MB download per device and is used everywhere on the site. A light build stands in while it downloads, and on devices that cannot run it. Common positions also show the much deeper analysis Lichess shares.
+- **Deep analysis:** open any of your games, or paste a PGN or a FEN. full-size Stockfish 19 keeps going deeper for as long as you stay on a position, on several cores. It is one 94 MB download per device and is used everywhere on the site. Nothing waits for it: a light build works from the first second, and the full one takes over when it is there. Devices that cannot run it keep the light one. Common positions also show the much deeper analysis Lichess shares.
 - **Why a move is wrong:** every mistake is explained from the position itself, both in training and in analysis.
 - **Openings:** your results and early mistakes in each opening you play, with a drill for each.
 - **You and your opponents:** the same mistakes are counted for the people you played, so you can see what sets you apart at your own level.
 - **Every time control:** all types together by default, or only bullet, blitz, rapid, classical or daily. Switch in Account.
 - **As many games as you like:** the first screen and the main page let you analyse the last 50, 100, any number, or every game in the account. It is a one-time choice that changes no setting, and each result is kept under "Saved results".
 - **Languages:** English by default, Arabic as an option in Account. All text is in `text.js`.
-- **Accounts without a password:** a passkey (face, fingerprint or device PIN) opens your account, and your results follow you to every device. You can also use the site without an account. Then everything stays on that device.
+- **Accounts without a password:** a passkey (face, fingerprint or device PIN) opens your account, and your results follow you to every device. You can also use the site without an account. Then your games and results stay on that device.
 - **Locked before it is saved:** results are encrypted on your device (AES-256-GCM). The key comes with your passkey, and a recovery code is the spare. The server keeps boxes it cannot open.
-- **Update every 12 hours** (01:23 and 13:23 UTC): on for accounts, and you can turn it off. GitHub analyses your new games and seals the result for you (ECDH P-256, then AES-256-GCM). For this the server does know your chess username.
+- **Update every 12 hours** (01:00 and 13:00 UTC, which is 4:00 and 16:00 in Riyadh): on for accounts, and you can turn it off. "Update now" in Account starts one right away. GitHub analyses your new games and seals the result for you (ECDH P-256, then AES-256-GCM). For this the server does know your chess username.
+- **Failures are counted:** when a site with accounts fails at something, or takes long, it tells the server what and how long, as a plain count. No name, game or result is part of it, and your internet address is only used, scrambled, to limit how often a device may report. Counts are kept for 90 days. The 12-hour update shows them for the last 7 days on its page under Actions, and turns red when it fails itself.
 - **How mistakes are sorted:** all the rules are in `core.js`, and the same file runs on the server and on devices.
 
 ## Run your own copy
@@ -28,6 +29,11 @@ Accounts need a small server, and the free plan of Cloudflare Workers is enough.
 1. In `server/wrangler.jsonc`, set `ORIGIN` to your site's address without a path, `RPID` to the same without `https://`, and `REPO` to `<your-name>/<repository>`.
 2. In the `server` folder, run `npx wrangler deploy`. It creates the database, and the tables are made on first use.
 3. Put the address it prints in `config.js`.
+4. For updates on time and the "Update now" button, the server needs a key that lets it start the workflow. On GitHub, make a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for this repository only, with the permission "Actions: Read and write". Then run `npx wrangler secret put GITHUB_TOKEN` in the `server` folder and paste it. Without it, GitHub's own timer runs the update, often hours late.
+
+### Tests
+
+`node --test tests/*.test.mjs` checks the rules, the accounts server and the update. `npm install --no-save playwright-core && node tests/site.mjs` opens the site in Chrome and uses it. Both run on every pull request, and a change that fails them is not published.
 
 There is no build step and nothing to install. To try it on your computer, run `python3 -m http.server` in the folder and open `localhost:8000`.
 
@@ -40,6 +46,7 @@ There is no build step and nothing to install. To try it on your computer, run `
 | `study.js`, `live.js` | The analysis page and the engine that keeps going deeper |
 | `text.js` | Every word on the site, in English and Arabic |
 | `store.js`, `account.js`, `crypto.js` | What is kept on the device and in the account, passkeys, and encryption |
+| `health.js` | Counts failures and how long things take |
 | `server/worker.js` | The accounts server |
 | `scripts/update.mjs` | The 12-hour update that runs on GitHub, much deeper than a phone |
 | `scripts/openings.mjs` | Builds `data/openings.json` |

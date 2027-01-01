@@ -1,5 +1,5 @@
 // The engines on this device. The full-size Stockfish is the one to use; the light one stands in while it downloads and on devices that cannot run it.
-import { Engine } from './core.js';
+import { Engine } from './core.js'; import { count } from './health.js';
 const box = (s => ({ get: k => { try { return s().getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? s().removeItem(k) : s().setItem(k, v); } catch { /* ignore */ } } })), mem = box(() => localStorage), tab = box(() => sessionStorage);
 export const threaded = () => typeof SharedArrayBuffer !== 'undefined' && self.crossOriginIsolated === true;
 export const phone = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
@@ -10,7 +10,7 @@ const ROOM = phone ? 1 : (navigator.deviceMemory || 8) < 8 || cores < 6 ? 2 : 5;
 // ---------- which engine: the full one, unless the person chose the light one or this device could not run it ----------
 export const strong = () => threaded() && mem.get('ct.full') !== '0' && !mem.get('ct.fullBad'), broken = () => { if (navigator.onLine !== false) mem.set('ct.fullBad', '1'); }, isBroken = () => !!mem.get('ct.fullBad');
 // a page that runs out of memory is closed without a word. The mark is still there when it comes back, so the light engine takes over.
-const flag = () => tab.set('ct.fullOn', used && document.visibilityState === 'visible' ? '1' : null); if (tab.get('ct.fullOn')) { tab.set('ct.fullOn', null); broken(); }
+const flag = () => tab.set('ct.fullOn', used && document.visibilityState === 'visible' ? '1' : null); if (tab.get('ct.fullOn')) { tab.set('ct.fullOn', null); broken(); count('engine', 'memory'); }
 document.addEventListener('visibilitychange', flag); addEventListener('pagehide', () => tab.set('ct.fullOn', null)); export const room = { freed: null }; const take = n => { used += n; flag(); if (n < 0) setTimeout(() => room.freed?.(), 50); };
 export const haveFull = async () => { try { return (have ||= !!(await (await caches.open(KEEP)).match(where()))); } catch { return false; } };
 async function getFull(onProgress, signal) {                     // a one-time download, then it stays on the device
@@ -22,17 +22,17 @@ let getting = null, stopper = null; const hear = new Set(); export const isGetti
 // true once the full engine is on this device and may be used
 export async function prepare(onProgress) {
   if (!strong()) return false; if (await haveFull()) return true; if (onProgress) hear.add(onProgress);
-  getting ??= (async () => { stopper = new AbortController(); try { await getFull(p => hear.forEach(f => f(p)), stopper.signal); return true; } catch { return false; } finally { getting = stopper = null; hear.clear(); } })(); return (await getting) && strong();
+  getting ??= (async () => { const t = Date.now(); stopper = new AbortController(); try { await getFull(p => hear.forEach(f => f(p)), stopper.signal); count('download', 'ok', Date.now() - t); return true; } catch (x) { count('download', x); return false; } finally { getting = stopper = null; hear.clear(); } })(); return (await getting) && strong();
 }
 export async function choose(full) { if (!full) { mem.set('ct.full', '0'); return stopper?.abort(); } if (isBroken()) { have = false; try { await (await caches.open(KEEP)).delete(where()); } catch { /* ignore */ } } mem.set('ct.fullBad', null); mem.set('ct.full', '1'); }
 
 // ---------- engines that answer one question at a time ----------
 const wire = (e, w) => new Promise((ok, no) => { w.onmessage = m => String(m.data).split('\n').forEach(l => e.line(l.trim())); w.onerror = () => { e.fail(); no(new Error('engine')); }; });
-export async function light() { const w = new Worker('engine/stockfish-19-lite-single.js'), e = new Engine(s => w.postMessage(s)); e.quit = () => w.terminate(); await Promise.race([wire(e, w), e.start(16)]); return e; }
+export async function light() { const w = new Worker('engine/stockfish-19-lite-single.js'), e = new Engine(s => w.postMessage(s)); e.quit = () => w.terminate(); const t = Date.now(); let slow; try { await Promise.race([wire(e, w), e.start(16), new Promise((_, no) => { slow = setTimeout(() => no(new Error('engine')), 60000); })]); count('engine', 'ok', Date.now() - t); return e; } catch (x) { count('engine', x); w.terminate(); throw x; } finally { clearTimeout(slow); } }
 // null when there is no room for another one, or when it does not start
 export async function heavy(threads) {
   if (!strong() || !(await haveFull()) || used >= ROOM) return null; take(1); const w = new Worker(FULL + '.js'), e = new Engine(s => w.postMessage(s)); let off = false; e.full = true; e.quit = () => { if (!off) { off = true; take(-1); w.terminate(); } };
-  let slow; try { await Promise.race([wire(e, w), e.start(32), new Promise((_, no) => { slow = setTimeout(() => no(new Error('engine')), 60000); })]); if (threads > 1) e.send(`setoption name Threads value ${threads}`); return e; } catch { e.quit(); if (!used) broken(); return null; } finally { clearTimeout(slow); }
+  let slow; const t = Date.now(); try { await Promise.race([wire(e, w), e.start(32), new Promise((_, no) => { slow = setTimeout(() => no(new Error('engine')), 60000); })]); if (threads > 1) e.send(`setoption name Threads value ${threads}`); count('engine', 'ok', Date.now() - t); return e; } catch (x) { count('engine', x); e.quit(); if (!used) broken(); return null; } finally { clearTimeout(slow); }
 }
 const spare = phone ? 4 : cores > 4 ? cores - 2 : Math.max(1, cores - 1), HANDS = Math.max(1, Math.min(cores > 8 ? 12 : 6, cores - 2));
 // a team for many games: [engine, ...]. quiet: a small one that leaves the device free.
@@ -52,7 +52,7 @@ export class Live {
     return (this.ready ??= (async () => {
       const my = this.turn = {}, big = strong() && await haveFull() && used < ROOM; if (this.turn !== my) throw new Error('quit'); if (big) take(1); this.big = big; const many = threaded(), w = this.w = new Worker(big ? FULL + '.js' : many ? 'engine/stockfish-19-lite.js' : 'engine/stockfish-19-lite-single.js'), mine = () => this.w === w; this.threads = many ? (phone ? 4 : Math.max(1, Math.min(16, cores - 1))) : 1;
       await new Promise((ok, no) => {
-        let up = false; this.no = no; const fail = () => { if (!mine()) return; const f = this.on && this.fen; if (big) broken(); no(new Error('engine')); this.quit(); if (up && f) this.look(f).catch(() => {}); }, slow = setTimeout(fail, big ? 60000 : 20000); w.onerror = fail;
+        let up = false; this.no = no; const fail = () => { if (!mine()) return; count('engine', 'engine'); const f = this.on && this.fen; if (big) broken(); no(new Error('engine')); this.quit(); if (up && f) this.look(f).catch(() => {}); }, slow = setTimeout(fail, big ? 60000 : 20000); w.onerror = fail;
         w.onmessage = m => { if (!mine()) return; for (const l of String(m.data).split('\n')) {
           if (l === 'uciok') { this.send(`setoption name Threads value ${this.threads}`); this.send(`setoption name Hash value ${phone ? 32 : cores > 6 && many ? 256 : 64}`); this.send(`setoption name MultiPV value ${this.lines}`); this.send('isready'); }
           else if (l === 'readyok') { clearTimeout(slow); up = true; ok(); } else this.read(l); } };

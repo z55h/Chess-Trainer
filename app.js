@@ -6,6 +6,7 @@ import * as A from './account.js';
 import { T, dress, switchLang } from './text.js';
 import * as study from './study.js';
 import * as E from './live.js';
+import { count, counting } from './health.js';
 const { answer, today } = store;
 
 const $ = id => document.getElementById(id), n2 = x => x.toFixed(2), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), mv = s => `<bdi>${esc(s)}</bdi>`;
@@ -47,14 +48,15 @@ function home() {
   const top = Math.max(...KINDS.map(k => all.of[k].cost));
   $('queue').innerHTML = KINDS.filter(k => k !== kind && all.of[k].n).sort((a, b) => all.of[b].cost - all.of[a].cost).map(k => `<button data-k="${k}"><b>${KIND[k][0]}</b><span>${s.done.some(x => x.kind === k) ? T.solved : vs ? T.vRow(mv(n2(vs.of[k].me)), mv(n2(vs.of[k].foe))) : T.rate(mv(n2(all.of[k].rate)))}</span><small>${KIND[k][1]}</small><span class="bar"><i style="width:${all.of[k].cost / top * 100}%"></i></span></button>`).join('');
   const by = {}; for (const e of db.errors) (by[e.g] ||= []).push(e);
-  $('recent').innerHTML = db.games.slice(-8).reverse().map(g => `<div class="g"><span class="r ${g.res}">${T.res[g.res]}</span><div>${when(g.t)}${me.speed === 'all' && g.speed ? `${T.comma}${SPEED[g.speed]}` : ''} ${T.vs} ${mv(g.opp ?? '?')}${(by[g.id] || []).sort((a, b) => a.ply - b.ply).map(e => `<button class="link" data-e="${esc(e.id)}">${T.move((e.ply >> 1) + 1, KIND[e.kind][0])}</button>`).join('') || `<br><small>${T.clean}</small>`}</div><button class="link" data-g="${esc(g.id)}">${T.openIt}</button></div>`).join('');
+  $('recent').innerHTML = db.games.slice(-8).reverse().map(g => `<div class="g"><span class="r ${g.res}">${T.res[g.res]}</span><div>${when(g.t)}${me.speed === 'all' && g.speed ? `${T.comma}${SPEED[g.speed]}` : ''} ${T.vs} ${mv(g.opp ?? '?')}${worst(by[g.id] || []).map(e => `<button class="link" data-e="${esc(e.id)}">${T.move((e.ply >> 1) + 1, KIND[e.kind][0])}</button>`).join('') + (by[g.id]?.length > 3 ? `<button class="link" data-g="${esc(g.id)}">${T.more(by[g.id].length - 3)}</button>` : '') || `<br><small>${T.clean}</small>`}</div><button class="link" data-g="${esc(g.id)}">${T.openIt}</button></div>`).join('');
   const d = store.progress.days[today()]; $('foot').innerHTML = T.foot(when(db.updated || db.games.at(-1).t), mv(db.games.length)) + (d ? T.solvedToday(mv(d[0]), mv(d[1])) : '');
 }
+const worst = l => l.slice().sort((a, b) => (b.p0 - b.p1) - (a.p0 - a.p1)).slice(0, 3).sort((a, b) => a.ply - b.ply);
 const [near, far] = T.dir === 'ltr' ? ['start', 'end'] : ['end', 'start'];
 let drawn; function chart(kind, goal) {
   const db = cur(), g = db.games, hit = new Map(); for (const e of db.errors) if (e.kind === kind) hit.set(e.g, (hit.get(e.g) || 0) + 1);
   const y = []; let sum = 0; g.forEach((x, i) => { sum += hit.get(x.id) || 0; if (i >= WINDOW) sum -= hit.get(g[i - WINDOW].id) || 0; if (i >= WINDOW - 1) y.push(sum / WINDOW); });
-  if (y.length < 2) return; const a = y[0], b = y.at(-1), change = (b - a) / a;
+  $('chart').closest('section').hidden = y.length < 2; if (y.length < 2) return; const a = y[0], b = y.at(-1), change = (b - a) / a;
   $('cTitle').textContent = T[Math.abs(change) < .12 ? 'flat' : change < 0 ? 'down' : 'up'](n2(a), n2(b));
   drawn = () => { const s = $('chart'), W = s.clientWidth, H = 210, L = 38, R = 14, T = 16, B = 30, m = Math.max(...y, goal) * 1.12, X = i => L + i / (y.length - 1) * (W - L - R), Y = v => T + (1 - v / m) * (H - T - B); if (!W) return;
     s.innerHTML = `<g direction="ltr">${[0, .5, 1].filter(v => v < m).map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${Y(v) + 5}" text-anchor="end">${v}</text>`).join('')}<line x1="${L}" x2="${W - R}" y1="${Y(goal)}" y2="${Y(goal)}" stroke="var(--ok)" stroke-width="2" stroke-dasharray="6 6"/><text x="${L + 6}" y="${Y(goal) - 7}" text-anchor="start" style="fill:var(--ok);font-weight:600">${n2(goal)}</text><path d="M${y.map((v, i) => X(i).toFixed(1) + ' ' + Y(v).toFixed(1)).join('L')}" fill="none" stroke="var(--red)" stroke-width="3" stroke-linejoin="round"/><circle cx="${X(y.length - 1)}" cy="${Y(b)}" r="6" fill="var(--red)"/></g><text x="${L}" y="${H - 6}" text-anchor="${near}">${when(g[WINDOW - 1].t)}</text><text x="${W - R}" y="${H - 6}" text-anchor="${far}">${when(g.at(-1).t)}</text>`; }; drawn();
@@ -63,7 +65,7 @@ new ResizeObserver(() => drawn?.()).observe($('chart'));
 
 // ---------- "analyse now": fetch this player's new games and score them here, several at a time ----------
 const say = t => $('status').textContent = t, scanText = n => $('scan').textContent = job ? T.stopScan : n ? T.scanNew(n) : T.scan;
-async function look(n) { const p = me, l = (await missing(p, { have: new Set(db.games.map(g => g.id)), full: db.full && !n, last: lastOf(db.games) }, { first: n || USUAL })).games; if (p === me && !job) scanText(l.length); return l; }
+async function look(n) { const p = me, t = Date.now(), r = await missing(p, { have: new Set(db.games.map(g => g.id)), full: db.full && !n, last: lastOf(db.games) }, { first: n || USUAL }).catch(x => { count('import', x); throw x; }), l = r.games; if (r.failed.length) r.failed.forEach(x => count('import', x)); else count('import', 'ok', Date.now() - t); if (p === me && !job) scanText(l.length); return l; }
 const narrow = (n, d) => n && d.games.length && (d.games.length > n || d.games.length > 400);      // does this choice show something the usual page would not?
 // positions looked at for every move, and again for every suspected mistake. mark: how good this analysis is, so a better one of the same game wins
 const NODES = e => ({ quick: 20000, deep: 150000, mark: e.full ? 300 : 150 });
@@ -77,13 +79,13 @@ async function scan(n) {
   try {
     say(T.fetching); const todo = await look(want); if (!todo.length) { d.full = true; delete d.want; await store.saveDb(p, d); if (n && d.games.length) { const id = keep(n); if (narrow(n, d)) { job = 0; show(id); home(); return; } } say(d.games.length ? T.none(when(d.games.at(-1).t)) : T.empty(p.speed === 'all' ? '' : SPEED[p.speed])); return; }
     const total = todo.length; let done = 0, bad = 0, next = 0; $('runBox').hidden = false; $('run').style.width = '0'; say(T.working(games(total))); if (total > 20) awake = await navigator.wakeLock?.request('screen').catch(() => null);      // a sleeping phone stops the engine
-    await isolate(); if (E.strong() && !(await E.haveFull())) { $('useLight').hidden = false; await E.prepare(x => { if (job === my) { $('run').style.width = x * 100 + '%'; say(T.getting(Math.round(x * 100))); } }); $('useLight').hidden = true; if (job !== my) { stopped = true; return; } $('run').style.width = '0'; say(T.working(games(total))); }
-    pool = await E.team(); const start = Date.now(), usual = pool[0];
-    const work = async e => { while (next < total && job === my) { const g = todo[next++]; let r; try { r = await analyseGame(g, e, NODES(e)); } catch (x) { if (!e.full || job !== my) throw x; e.quit(); E.broken(); e = await E.light(); pool.push(e); r = await analyseGame(g, e, NODES(e)); } if (job !== my) return; store.addLocal(d, r); d.updated = Math.floor(Date.now() / 1000); bad += r.errors.length; done++; $('run').style.width = done / total * 100 + '%'; say(T.progress(done, total, first)); if (done % Math.max(5, Math.round(d.games.length / 40)) === 0 || done === total) { await store.saveDb(p, d); if (me === p && !$('home').hidden) home(); } } };
-    await Promise.all(pool.slice().map(work));
-    if (job !== my) { stopped = true; return; } if (total >= 10) E.setPace(usual, (Date.now() - start) / 1000 / total);
+    await isolate(); let swap = false, part = ''; if (E.strong() && !(await E.haveFull())) { $('useLight').hidden = false; E.prepare(x => { if (job === my) { part = ' ' + T.sGetting(Math.round(x * 100)); tellDone(); } }).then(yes => { if (job !== my) return; $('useLight').hidden = true; part = ''; swap = yes; }); }      // the light engine starts at once, and the full one takes over when it is here
+    const tellDone = () => say((done ? T.progress(done, total, first) : T.working(games(total))) + part), start = Date.now(); pool = await E.team(); let usual = pool[0];
+    const work = async e => { while (next < total && job === my && !(swap && !e.full)) { const g = todo[next++], t = Date.now(); let r; try { r = await analyseGame(g, e, NODES(e)); } catch (x) { if (job === my) count('game', x); if (!e.full || job !== my) throw x; e.quit(); E.broken(); e = await E.light(); pool.push(e); r = await analyseGame(g, e, NODES(e)); } if (job !== my) return; count('game', 'ok', Date.now() - t); store.addLocal(d, r); d.updated = Math.floor(Date.now() / 1000); bad += r.errors.length; done++; $('run').style.width = done / total * 100 + '%'; tellDone(); if (done % Math.max(5, Math.round(d.games.length / 40)) === 0 || done === total) { await store.saveDb(p, d); if (me === p && !$('home').hidden) home(); } } };
+    await Promise.all(pool.slice().map(work)); if (swap && next < total && job === my) { pool.forEach(e => e.quit()); usual = null; pool = await E.team(); swap = pool[0].full; await Promise.all(pool.slice().map(work)); }
+    if (job !== my) { stopped = true; return; } count('analysis', 'ok', Date.now() - start); if (usual && total >= 10) E.setPace(usual, (Date.now() - start) / 1000 / total);
     d.full = true; delete d.want; await store.saveDb(p, d); scanText(0); job = 0; if (me === p && want) { const id = keep(want); if (narrow(want, d)) show(id); } if (me === p && !$('home').hidden) home(); const k = plan(me === p ? cur() : d).focus?.kind; say(T.finished(games(total), T.mistakes(bad), k && KIND[k][0]));
-  } catch (x) { say(x.message === 'engine' ? T.noEngine : T.noSites); } finally { $('useLight').hidden = true; pool.forEach(e => e.quit()); awake?.release?.().catch(() => {}); if (job === my || !job) { job = 0; scanText(0); $('nOpen').hidden = false; $('runBox').hidden = true; } if (me === p && !stopped) catchUp().catch(() => {}); }
+  } catch (x) { if (job === my) count('analysis', x); say(x.message === 'engine' ? T.noEngine : T.noSites); } finally { $('useLight').hidden = true; pool.forEach(e => e.quit()); awake?.release?.().catch(() => {}); if (job === my || !job) { job = 0; scanText(0); $('nOpen').hidden = false; $('runBox').hidden = true; } if (me === p && !stopped) catchUp().catch(() => {}); }
 }
 // quietly afterwards: the moves of older games, and the same count of mistakes for the people on the other side of the board
 let quiet = null; const tried = new WeakSet(), hush = () => { const q = quiet; quiet = null; q?.pool.forEach(e => e.quit()); };
@@ -219,9 +221,17 @@ let ret = 'home'; async function train(kind, items = build(kind), from = 'home')
   for (const [i, x] of items.entries()) { dots(i); const ok = await solve(x); if (my !== session) return; answer(x.id, ok); marks[i] = ok ? 'y' : 'n'; if (ok) good++; }
   dots(-1); $('play').hidden = true; $('done').hidden = false; $('again').hidden = !kind; $('back').textContent = ret === 'home' ? T.back : T.go; $('dN').innerHTML = mv(`${good}/${items.length}`); $('dT').textContent = good === items.length ? T.all : good >= items.length * .7 ? T.nice : T.retry; $('dP').textContent = kind === 'capture' ? T.endCapture : T.endOther; store.sync().catch(() => {});
 }
+// The browser's Back goes to the page before, not out of the site.
+let here = null, popped = false; function trail(v) { if (v === here) return; const s = { v }; if (!here || popped) history.replaceState(s, ''); else history.pushState(s, ''); here = v; }
+addEventListener('popstate', e => {
+  const open = document.querySelector('dialog[open]'); if (open) { history.pushState({ v: here }, ''); return; }
+  let v = e.state?.v; if (!v) return; if (v === 'train') v = ret; if (v !== 'start' && !db && !(v === 'study' && study.isOpen())) v = 'start'; if (v === 'study' && !study.isOpen()) v = 'games';
+  popped = true; try { if (v === 'start') startPage(); else { view(v); if (v === 'study') study.resume(); } } finally { popped = false; }
+});
 function view(v) {
+  if (v === 'games' && !db) return startPage(); trail(v);
   if (v === 'study' || v === 'train') hush(); if (v === 'study' && E.phone) free();
-  if (v !== 'study') study.leave(); for (const k of ['start', 'home', 'games', 'study', 'openings', 'me', 'train']) $(k).hidden = k !== v; $('bar').hidden = v === 'train' || v === 'start'; for (const [b, l] of [['toHome', 'home'], ['toGames', 'games study'], ['toOpen', 'openings'], ['toMe', 'me']]) $(b).className = 'link' + (l.split(' ').includes(v) ? ' on' : ''); scrollTo(0, 0);
+  if (v !== 'study') study.leave(); for (const k of ['start', 'home', 'games', 'study', 'openings', 'me', 'train']) $(k).hidden = k !== v; $('bar').hidden = v === 'train' || v === 'start' || !db; $('sList').textContent = db ? T.sList : T.back; for (const [b, l] of [['toHome', 'home'], ['toGames', 'games study'], ['toOpen', 'openings'], ['toMe', 'me']]) $(b).className = 'link' + (l.split(' ').includes(v) ? ' on' : ''); scrollTo(0, 0);
   if (v !== 'train') { session++; move = null; } if (v === 'home') home(); if (v === 'me') account(); if (v === 'games') gamesPage(); if (v === 'openings') openings(); if (!job && db && ['home', 'games', 'openings'].includes(v)) { clearTimeout(view.t); view.t = setTimeout(() => catchUp().catch(() => {}), 2500); }
 }
 
@@ -256,10 +266,10 @@ function startPage() {
 async function check() {
   const cc = $('inCc').value.trim().replace(/^@/, ''), li = $('inLi').value.trim().replace(/^@/, ''); if (!cc && !li) return tell(T.needName);
   for (const [u, s] of [[cc, 'Chess.com'], [li, 'Lichess']]) if (u && !goodName(u)) return tell(T.badName(s));
-  $('check').disabled = true; tell(T.looking); const speeds = {}, names = {};
+  $('check').disabled = true; tell(T.looking); const t0 = Date.now(); const speeds = {}, names = {};
   try {
-    for (const [k, u, s] of [['cc', cc, 'Chess.com'], ['li', li, 'Lichess']]) { if (!u) continue; const r = await findPlayer(k, u); if (!r) return tell(T.notFound(u, s)); names[k] = r.name; for (const [q, v] of Object.entries(r.speeds)) (speeds[q] ||= []).push([s, v]); }
-  } catch (x) { const p = { name: cc || li, ...(cc && { cc }), ...(li && { li }), speed: 'all' }; if (!store.live && (await fetch(`data/seed/${keyOf(p)}.json`).catch(() => ({}))).ok) return open(p); return tell(/ 429$/.test(x.message) ? T.busySite : T.noSites); } finally { $('check').disabled = false; }
+    for (const [k, u, s] of [['cc', cc, 'Chess.com'], ['li', li, 'Lichess']]) { if (!u) continue; const r = await findPlayer(k, u); if (!r) return tell(T.notFound(u, s)); names[k] = r.name; for (const [q, v] of Object.entries(r.speeds)) (speeds[q] ||= []).push([s, v]); } count('player', 'ok', Date.now() - t0);
+  } catch (x) { count('player', x); const p = { name: cc || li, ...(cc && { cc }), ...(li && { li }), speed: 'all' }; if (!store.live && (await fetch(`data/seed/${keyOf(p)}.json`).catch(() => ({}))).ok) return open(p); return tell(/ 429$/.test(x.message) ? T.busySite : T.noSites); } finally { $('check').disabled = false; }
   const l = SPEEDS.filter(q => speeds[q]); if (!l.length) return tell(T.noGames);
   const total = l.reduce((a, q) => a + speeds[q].reduce((x, y) => x + y[1].games, 0), 0); found = { name: names.cc || names.li, ...(names.cc && { cc: names.cc }), ...(names.li && { li: names.li }), speed: 'all' }; tell('');
   $('form').hidden = true; $('confirm').hidden = false; { const join = A.can && !A.signedIn(); $('begin').textContent = join ? T.beginNew : T.begin; $('guest').hidden = $('joinNote').hidden = !join; } $('knownBox').hidden = true; $('cfText').innerHTML = T.found(mv(found.name));
@@ -289,15 +299,15 @@ const redraw = () => { if (!$('home').hidden) home(); if (!$('games').hidden) ga
 
 // ---------- my account ----------
 const REASON = e => (e.name === 'NotAllowedError' || e.name === 'AbortError' ? T.noKey : e.name === 'InvalidStateError' ? T.hasKey : e.status === 0 ? T.noServer : e.status === 404 ? T.noAccount : e.status === 429 ? T.tooMany : e.message === 'code' ? T.badCode : e.status === 503 ? T.noRoom : T.failed);
-const doing = async (out, f) => { $(out).textContent = T.moment; try { await f(); if ($(out).textContent === T.moment) $(out).textContent = ''; } catch (e) { $(out).textContent = REASON(e); } };
+const doing = async (out, f) => { $(out).textContent = T.moment; try { await f(); count('account'); if ($(out).textContent === T.moment) $(out).textContent = ''; } catch (e) { count('account', e); $(out).textContent = REASON(e); } };
 function account() {
-  $('meName').innerHTML = mv(me.name); $('meWhat').innerHTML = [me.cc && mv(`Chess.com: ${me.cc}`), me.li && mv(`Lichess: ${me.li}`), ].filter(Boolean).join('<br>');
+  $('health').hidden = !counting; $('meName').innerHTML = mv(me.name); $('meWhat').innerHTML = [me.cc && mv(`Chess.com: ${me.cc}`), me.li && mv(`Lichess: ${me.li}`), ].filter(Boolean).join('<br>');
   $('types').innerHTML = SPEEDS.map(q => `<button type="button" class="alt" data-q="${q}" aria-pressed="${q === me.speed}">${SPEED[q]}</button>`).join(''); for (const k of ['accMsg', 'autoMsg', 'inviteMsg', 'wipeMsg']) $(k).textContent = '';
   const on = A.signedIn(), old = A.expired(); $('accSec').hidden = !A.can; $('accText').textContent = old ? T.accOld : on ? T.accOn : T.accOff; $('accNote').textContent = on && !old && store.savedAt ? T.savedAt(clockOf(store.savedAt)) : ''; $('accNew').hidden = on; $('accIn').hidden = on && !old; $('accKey').hidden = $('accCode').hidden = $('accOut').hidden = !on || old; $('accKey').className = A.info()?.bare ? '' : 'alt';
-  $('autoSec').hidden = !on || old; $('wipe').hidden = on; $('accDel').hidden = !on || old; if (on && !old) { const mine = me; $('autoText').textContent = T.moment; $('auto').hidden = true; store.auto(me).then(showAuto).catch(() => { if (me === mine) $('autoText').textContent = T.noServer; }); }
+  $('autoSec').hidden = !on || old; $('wipe').hidden = on; $('accDel').hidden = !on || old; if (on && !old) { const mine = me; $('autoText').textContent = T.moment; $('auto').hidden = $('autoNow').hidden = true; store.auto(me).then(showAuto).catch(() => { if (me === mine) $('autoText').textContent = T.noServer; }); }
 }
 const clockOf = t => new Intl.DateTimeFormat(T.date, { hour: 'numeric', minute: '2-digit' }).format(new Date(t));
-let autoOn = false; function showAuto(r) { autoOn = r.on; $('auto').hidden = false; $('autoText').textContent = r.on ? (r.updated ? T.autoOn(when(r.updated)) : T.autoFirst) : T.autoOff; $('auto').textContent = r.on ? T.stop : T.start; $('auto').className = r.on ? 'alt' : ''; }
+let autoOn = false; function showAuto(r) { autoOn = r.on; $('auto').hidden = false; $('autoNow').hidden = !r.on || !r.now; $('autoText').textContent = r.on ? `${r.updated ? T.autoOn(when(r.updated)) : T.autoFirst}${r.now ? ' ' + T.autoTimes(clockOf(Date.UTC(2027, 0, 1, 1)), clockOf(Date.UTC(2027, 0, 1, 13))) : ''}` : T.autoOff; $('auto').textContent = r.on ? T.stop : T.start; $('auto').className = r.on ? 'alt' : ''; }
 // the line on the main page for someone whose results are only on this device
 function keepBox() { const old = A.expired(); $('keepSec').hidden = !A.can || (A.signedIn() && !old) || !!job; $('keepText').textContent = old ? T.accOld : T.keepText; $('keepNew').hidden = old; }
 // a new account takes in what is already on this device; the recovery code is shown once
@@ -313,17 +323,18 @@ async function entered() {                                        // signed in: 
 }
 async function share(text, url, out, msg, secret) { if (!secret) try { if (navigator.share) { await navigator.share({ text, url }); return; } } catch (e) { if (e.name === 'AbortError') return; } try { await navigator.clipboard.writeText(url); $(out).textContent = msg; } catch { $(out).innerHTML = `<bdi style="overflow-wrap:anywhere;user-select:all">${esc(url)}</bdi>`; } }
 // ---------- wiring ----------
-$('form').onsubmit = e => { e.preventDefault(); check(); }; $('begin').onclick = async () => { if (!found) return; const p = found, n = amount; if (A.can && !A.signedIn()) { $('begin').disabled = true; tell(T.moment); try { const code = await A.register(p.name); tell(''); await showCode(code); } catch (e) { return tell(REASON(e)); } finally { $('begin').disabled = false; } } open(p, 'home', n); }; $('guest').onclick = () => found && open(found, 'home', amount); $('nOpen').onclick = () => { const show = $('nBox').hidden; if (show) amount = USUAL; countBox(show); };
+$('form').onsubmit = e => { e.preventDefault(); check(); }; $('begin').onclick = async () => { if (!found) return; const p = found, n = amount; if (A.can && !A.signedIn()) { $('begin').disabled = true; tell(T.moment); try { const code = await A.register(p.name); count('account'); tell(''); await showCode(code); } catch (e) { count('account', e); return tell(REASON(e)); } finally { $('begin').disabled = false; } } open(p, 'home', n); }; $('guest').onclick = () => found && open(found, 'home', amount); $('nOpen').onclick = () => { const show = $('nBox').hidden; if (show) amount = USUAL; countBox(show); };
 $('useLight').onclick = () => E.choose(false); $('nGo').onclick = () => { const n = amount; countBox(false); show(null); job = 0; home(); scan(n); }; $('nEnd').onclick = () => { show(null); home(); scrollTo(0, 0); };
 $('saved').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.del) { const id = b.dataset.del; if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = T.delSure; setTimeout(() => { if (b.isConnected) { b.classList.remove('sure'); b.textContent = T.del; } }, 5000); return; } store.progress.saved[id] = { gone: 1 }; store.saveProgress(); if (once?.id === id) show(null); return home(); } if (job) return; show(b.dataset.id); home(); scrollTo(0, 0); }; $('redo').onclick = () => startPage();
 $('change').onclick = () => startPage(); $('types').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.q !== me.speed) open({ name: me.name, ...(me.cc && { cc: me.cc }), ...(me.li && { li: me.li }), speed: b.dataset.q }); }; $('toMe').onclick = () => view('me'); $('toHome').onclick = () => view('home'); $('toGames').onclick = () => view('games'); $('toOpen').onclick = () => view('openings');
 $('gPick').onclick = e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.k; shown = 30; gamesPage(); } }; $('gMore').onclick = () => { shown += 50; gamesPage(); }; $('gList').onclick = e => { const b = e.target.closest('[data-g]'); if (b) study.openGame(db.games.find(g => g.id === b.dataset.g)); };
-$('gGo').onclick = () => { if (!study.openText($('gPaste').value)) $('gMsg').textContent = T.gBad; }; $('gEmpty').onclick = () => study.openEmpty();
+const paste = (box, msg) => () => { const ok = study.openText($(box).value); if ($(box).value.trim()) count('paste', ok ? 'ok' : 'unreadable'); $(msg).textContent = ok ? '' : T.gBad; }; $('gGo').onclick = paste('gPaste', 'gMsg'); $('aGo').onclick = paste('aPaste', 'aMsg'); $('aEmpty').onclick = () => study.openEmpty(); $('gEmpty').onclick = () => study.openEmpty();
 $('oPick').onclick = e => { const b = e.target.closest('button'); if (b) { side = b.dataset.k; openings(); } }; $('oList').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.g) return study.openGame(db.games.find(g => g.id === b.dataset.g)); train(null, due(openings.of[b.dataset.fam], x => x.id).slice(0, 10).map(x => ({ id: x.id, err: x })), 'openings'); };
 $('start-train').onclick = () => train(plan(cur()).focus.kind); $('scan').onclick = async () => { if (!job) { show(null); return scan(); } const d = db, p = me; job = 0; delete d.want; if (d.games.length) d.full = true; await store.saveDb(p, d); if (me !== p) return; scanText(0); $('nOpen').hidden = false; $('runBox').hidden = true; home(); if (d.games.length < ENOUGH) say(T.stopped); }; $('quit').onclick = $('back').onclick = () => view(ret); $('again').onclick = () => train(current);
 $('peek').onclick = () => train(peekItem.kind, [{ id: peekItem.id, err: peekItem }]);
 $('queue').onclick = e => { const b = e.target.closest('button'); if (b) train(b.dataset.k); };
 $('recent').onclick = e => { const b = e.target.closest('[data-e]'), o = e.target.closest('[data-g]'); if (o) return study.openGame(db.games.find(g => g.id === o.dataset.g)); if (b) { const x = db.errors.find(x => x.id === b.dataset.e); train(x.kind, [{ id: x.id, err: x }]); } };
+$('autoNow').onclick = () => doing('autoMsg', async () => { try { await A.call('POST', '/update', {}); $('autoMsg').textContent = T.autoAsked; } catch (e) { if (e.status !== 429) throw e; $('autoMsg').textContent = T.autoWait; } });
 $('auto').onclick = () => doing('autoMsg', async () => showAuto(await store.auto(me, !autoOn)));
 $('accNew').onclick = () => doing('accMsg', async () => { await signUp(me.name); account(); }); $('keepNew').onclick = () => doing('keepMsg', async () => { await signUp(me.name); home(); });
 for (const k of ['accIn', 'keepIn', 'toIn']) $(k).onclick = signInBox; $('inClose').onclick = () => $('inBox').close(); $('inOther').onclick = () => askCode(T.inCodeText);
@@ -340,8 +351,8 @@ if (store.sourceLink) for (const k of ['source', 'source2']) { $(k).href = store
 { const b = new Board($('startBoard'), () => {}); b.show(new Chess('rnbqkb1r/pppp1ppp/5n2/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3'), { instant: true }); b.arrows([['d1h5', 'you'], ['f6h5', 'opp']]); }
 study.setup({ at, legal, san, after, mv, when, score, reason, pause, view, me: () => me, save: () => store.saveDb(me, db), speed: q => SPEED[q] || '', errors: id => db.errors.filter(e => e.g === id), train: e => train(null, [{ id: e.id, err: e }], 'study') });
 (async () => {
-  puzzles = await fetch('data/puzzles.json').then(r => r.json()).catch(() => ({}));
-  const p = store.active(); if (p) await open({ ...p }); else { startPage(); if (A.signedIn()) entered(); }
+  fetch('data/puzzles.json').then(r => r.json()).then(x => { puzzles = x; }).catch(() => {});
+  const p = store.active(); if (p) await open({ ...p }); else { startPage(); if (A.signedIn()) entered(); } count('load', 'ok', performance.now());
   if ('serviceWorker' in navigator && /github\.io$|^localhost$/.test(location.hostname)) {
     const ready = navigator.serviceWorker.register('sw.js').catch(() => null);       // once it is in charge, one reload lets the engine use several cores
     const again = () => { const busy = job || document.querySelector('dialog[open]') || !$('study').hidden || !$('train').hidden || (!$('start').hidden && ($('inCc').value || $('inLi').value)); if (self.crossOriginIsolated || +sessionStorage.getItem('ct.iso') > 1 || busy) return; sessionStorage.setItem('ct.iso', +sessionStorage.getItem('ct.iso') + 1); location.reload(); }; if (navigator.serviceWorker.controller) again(); else { navigator.serviceWorker.addEventListener('controllerchange', again); ready.then(r => r?.active && again()); }      // it can be there already without being in charge of this visit

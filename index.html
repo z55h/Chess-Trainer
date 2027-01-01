@@ -11,13 +11,15 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="One Mistake">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preload" href="fonts/ibm-plex-sans-arabic-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="fonts/alexandria-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="app.js"><link rel="modulepreload" href="core.js"><link rel="modulepreload" href="text.js"><link rel="modulepreload" href="store.js"><link rel="modulepreload" href="study.js"><link rel="modulepreload" href="live.js"><link rel="modulepreload" href="board.js"><link rel="modulepreload" href="account.js"><link rel="modulepreload" href="crypto.js"><link rel="modulepreload" href="health.js"><link rel="modulepreload" href="config.js"><link rel="modulepreload" href="vendor/chess.js"><link rel="modulepreload" href="vendor/pieces.js">
 <style>
-@font-face{font-family:Alx;font-weight:700;src:url(fonts/alexandria-arabic-700-normal.woff2);unicode-range:U+0600-06FF,U+FB50-FEFF}
-@font-face{font-family:Alx;font-weight:700;src:url(fonts/alexandria-latin-700-normal.woff2);unicode-range:U+0000-00FF,U+2000-206F}
-@font-face{font-family:Plex;font-weight:400;src:url(fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2);unicode-range:U+0600-06FF,U+FB50-FEFF}
-@font-face{font-family:Plex;font-weight:400;src:url(fonts/ibm-plex-sans-arabic-latin-400-normal.woff2);unicode-range:U+0000-00FF,U+2000-206F}
-@font-face{font-family:Plex;font-weight:600;src:url(fonts/ibm-plex-sans-arabic-arabic-600-normal.woff2);unicode-range:U+0600-06FF,U+FB50-FEFF}
-@font-face{font-family:Plex;font-weight:600;src:url(fonts/ibm-plex-sans-arabic-latin-600-normal.woff2);unicode-range:U+0000-00FF,U+2000-206F}
+@font-face{font-display:swap;font-family:Alx;font-weight:700;src:url(fonts/alexandria-arabic-700-normal.woff2);unicode-range:U+0600-06FF,U+FB50-FEFF}
+@font-face{font-display:swap;font-family:Alx;font-weight:700;src:url(fonts/alexandria-latin-700-normal.woff2);unicode-range:U+0000-00FF,U+2000-206F}
+@font-face{font-display:swap;font-family:Plex;font-weight:400;src:url(fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2);unicode-range:U+0600-06FF,U+FB50-FEFF}
+@font-face{font-display:swap;font-family:Plex;font-weight:400;src:url(fonts/ibm-plex-sans-arabic-latin-400-normal.woff2);unicode-range:U+0000-00FF,U+2000-206F}
+@font-face{font-display:swap;font-family:Plex;font-weight:600;src:url(fonts/ibm-plex-sans-arabic-arabic-600-normal.woff2);unicode-range:U+0600-06FF,U+FB50-FEFF}
+@font-face{font-display:swap;font-family:Plex;font-weight:600;src:url(fonts/ibm-plex-sans-arabic-latin-600-normal.woff2);unicode-range:U+0000-00FF,U+2000-206F}
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0e151c);--pane:light-dark(#edf2f6,#18232e);--ink:light-dark(#101a24,#eaf0f5);--soft:light-dark(#4a5b6b,#a3b4c3);--line:light-dark(#cdd8e1,#2b3a48);--blue:light-dark(#17508f,#164a80);--link:light-dark(#17508f,#8dbdf0);--red:light-dark(#d02a24,#ff6a61);--ok:light-dark(#0b7a5f,#4fd0ac);--sl:#e3eaf0;--sd:#7f9cb6}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -70,6 +72,7 @@ form .go button,.pickSpeed button,#known button{background:#fff;color:#103a68}
   </div>
   <div class="pic"><div id="startBoard"></div></div>
 </div></div>
+<section class="sec tint"><div class="in"><h2 data-t="aTitle">Analyse any game</h2><p data-t="aText">No username needed. Paste a game as PGN or a position as FEN, or play the moves from the start position.</p><textarea id="aPaste" data-place="gPaste" spellcheck="false"></textarea><div class="act"><button id="aGo" data-t="gGo">Analyse</button><button class="alt" id="aEmpty" data-t="gEmpty">Start position</button></div><p id="aMsg" role="status" style="margin:10px 0 0"></p></div></section>
 <section class="sec"><div class="in"><h2 data-t="hasTitle">How it helps</h2><ul class="has"><li><b data-t="has1">Finds your biggest mistake</b><span data-t="has1t">It goes through your games and shows the one habit that costs you the most, next to how your opponents do.</span></li><li><b data-t="has2">Trains you on it</b><span data-t="has2t">You solve positions from your own games, and it tells you why a move is wrong before it shows the answer.</span></li><li><b data-t="has3">Analyses any game</b><span data-t="has3t">Open your games, or paste a PGN or a position, and let Stockfish go as deep as you like.</span></li><li><b data-t="has4">Keeps it yours</b><span data-t="has4t">Your results are locked on your device before they are saved. There is no ranking and no public page.</span></li></ul></div></section>
 <footer class="in foot"><span data-t="footText" style="color:var(--soft)">Free and open source.</span><a class="link" id="source2" target="_blank" rel="noopener" data-t="source" hidden>Source code on GitHub</a></footer>
 </main>
@@ -183,10 +186,10 @@ textarea{width:100%;min-height:96px;font:16px/1.5 Plex,sans-serif;padding:12px 1
 </style>
 <section class="sec"><div class="in"><h2 id="meName"></h2><p id="meWhat"></p><p class="soft" style="margin-bottom:8px" data-t="typesText">Which games should count?</p><div class="types" id="types"></div><div class="act"><button class="alt" id="change" data-t="change">Use another name</button></div></div></section>
 <section class="sec tint" id="accSec"><div class="in"><h2 data-t="accTitle">Your account</h2><p id="accText"></p><p id="accNote" class="soft"></p><div class="act"><button id="accNew" data-t="accNew">Create account</button><button class="alt" id="accIn" data-t="signIn">Sign in</button><button class="alt" id="accKey" data-t="accKey">Add a passkey for this device</button><button class="alt" id="accCode" data-t="accCode">New recovery code</button><button class="alt" id="accOut" data-t="signOut">Sign out</button></div><p id="accMsg" role="status" class="soft"></p></div></section>
-<section class="sec" id="autoSec"><div class="in"><h2 data-t="autoTitle">Update every 12 hours</h2><p id="autoText"></p><p class="soft" data-t="autoNote">The server needs your chess username to fetch your games. It locks the results so that only your account can open them.</p><div class="act"><button id="auto"></button></div><p id="autoMsg" role="status" class="soft"></p></div></section>
+<section class="sec" id="autoSec"><div class="in"><h2 data-t="autoTitle">Update every 12 hours</h2><p id="autoText"></p><p class="soft" data-t="autoNote">The server needs your chess username to fetch your games. It locks the results so that only your account can open them.</p><div class="act"><button id="autoNow" data-t="autoNow" hidden>Update now</button><button id="auto"></button></div><p id="autoMsg" role="status" class="soft"></p></div></section>
 <section class="sec tint"><div class="in"><h2 data-t="friendTitle">Know someone who plays?</h2><p data-t="friendText">Send them the site. They enter their own name, and only they see their results.</p><div class="act"><button id="invite" data-t="invite">Send the site to a friend</button></div><p id="inviteMsg" role="status" class="soft"></p></div></section>
 <section class="sec"><div class="in"><h2 data-t="langTitle">Language</h2><div class="act"><button class="alt" data-lang type="button"></button></div></div></section>
-<section class="sec tint"><div class="in"><div class="act" style="margin-top:0"><button class="link" id="wipe" data-t="wipe">Delete my data from this device</button><button class="link" id="accDel" data-t="accDel">Delete my account</button><a class="btn link" id="source" target="_blank" rel="noopener" data-t="source" hidden>Source code on GitHub</a></div><p id="wipeMsg" role="status" class="soft"></p></div></section>
+<section class="sec tint"><div class="in"><div class="act" style="margin-top:0"><button class="link" id="wipe" data-t="wipe">Delete my data from this device</button><button class="link" id="accDel" data-t="accDel">Delete my account</button><a class="btn link" id="source" target="_blank" rel="noopener" data-t="source" hidden>Source code on GitHub</a></div><p id="wipeMsg" role="status" class="soft"></p><p class="soft" data-t="healthNote" id="health" hidden>The site counts how often something fails and how long things take, so that we can fix it. Your name, your games and your results are not part of it.</p></div></section>
 </main>
 <main id="train" hidden>
 <style>

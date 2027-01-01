@@ -2,7 +2,7 @@ name: Publish the site
 on:
   push:
     branches: [main]
-    paths-ignore: ['README.md', 'server/**']
+    paths-ignore: ['README.md']
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,7 +12,10 @@ concurrency:
   group: site
   cancel-in-progress: true
 jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
   site:
+    needs: tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
