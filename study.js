@@ -1,6 +1,6 @@
 // The analysis page: any game or position, with an engine that keeps going deeper.
 import { Chess } from './vendor/chess.js'; import { Board } from './board.js'; import { Live, threaded, strong, isBroken, isGetting, haveFull, prepare, choose, team, phone, room, cloud } from './live.js';
-import { chance, fensOf, pack, unpack, accuracy, openingOf, movesOf, THRESHOLD } from './core.js'; import { T, dress } from './text.js';
+import { chance, fensOf, pack, unpack, accuracy, openingOf, movesOf, THRESHOLD } from './core.js'; import { T, dress } from './text.js'; import { count } from './health.js';
 const $ = id => document.getElementById(id), pct = x => Math.round(x) + '%', small = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } } };
 let X, S = null, names = null, board, run = 0, reading = 0; const live = new Live(x => show(x)), sure = 18;             // sure: depth at which the live engine's word counts
 export const openingNames = async () => (names ??= await fetch('data/openings.json').then(r => r.json()).catch(() => ({})));
@@ -21,7 +21,7 @@ export const answers = () => (!$('study').hidden && live.big ? live.score : null
 // ---------- opening something ----------
 export async function openGame(g, ply = 0) {
   const my = ++run; X.view('study'); $('sTitle').textContent = T.sLoading; $('sWhat').textContent = ''; $('sBody').hidden = true;
-  let m = g.m?.split(' '); if (!m) { m = await movesOf(X.me(), g).catch(() => null); if (my !== run) return; if (!m) { $('sTitle').textContent = T.sNoMoves; return; } g.m = m.join(' '); X.save(); }
+  let m = g.m?.split(' '); if (!m) { const t = Date.now(); m = await movesOf(X.me(), g).then(m => { count('open', m ? 'ok' : 'gone', Date.now() - t); return m; }, x => { count('open', x); return null; }); if (my !== run) return; if (!m) { $('sTitle').textContent = T.sNoMoves; return; } g.m = m.join(' '); X.save(); }
   start({ moves: m, game: g, me: g.me, up: g.me, ev: g.ev?.length === m.length + 1 ? g.ev.slice() : null }, ply);
 }
 // Stockfish stops at a position that cannot exist, so those are turned down first
@@ -41,12 +41,12 @@ async function start(o, ply) {
 }
 // a first quick pass over the whole game, for the graph and the marks
 async function read(mine) {
-  const my = ++reading, todo = mine.main.map((f, k) => k).filter(k => mine.ev[k] == null), total = todo.length; let done = 0, pool = []; const ok = () => my === reading && S === mine, next = async f => { const k = todo.shift(), s = await f(mine.main[k], 60000); if (!ok()) return; mine.ev[k] = s.over && s.mate != null ? Math.sign(s.mate) * 9999 : pack(s); $('sRead').textContent = ++done < total ? T.sReading(done, total) : ''; if (done % 6 === 0 || done === total) draw(); };
+  const t = Date.now(), my = ++reading, todo = mine.main.map((f, k) => k).filter(k => mine.ev[k] == null), total = todo.length; let done = 0, pool = []; const ok = () => my === reading && S === mine, next = async f => { const k = todo.shift(), s = await f(mine.main[k], 60000); if (!ok()) return; mine.ev[k] = s.over && s.mate != null ? Math.sign(s.mate) * 9999 : pack(s); $('sRead').textContent = ++done < total ? T.sReading(done, total) : ''; if (done % 6 === 0 || done === total) draw(); };
   try {
     if (strong() && await haveFull()) { await live.start(); while (ok() && todo.length && live.big) { if (note.busy || (live.on && live.now && live.now.depth < 12 && !live.now.done)) { await X.pause(60); continue; } await Promise.all(todo.slice(0, 8).map(() => next(live.score))); } }      // eight positions, then a moment for the board
     if (ok() && todo.length) { pool = await team(true); await Promise.all(pool.map(async e => { while (ok() && todo.length) { if (note.busy) { await X.pause(120); continue; } await next((f, n) => e.score(f, n)); } })); }
-  } catch { if (ok()) $('sRead').textContent = ''; } finally { pool.forEach(e => e.quit()); }
-  if (ok() && mine.game && !mine.ev.includes(null)) { mine.game.ev = mine.ev.slice(); X.save(); } if (ok()) note();
+  } catch (x) { if (ok()) { $('sRead').textContent = ''; count('read', x); } } finally { pool.forEach(e => e.quit()); }
+  if (ok() && !mine.ev.includes(null)) count('read', 'ok', Date.now() - t); if (ok() && mine.game && !mine.ev.includes(null)) { mine.game.ev = mine.ev.slice(); X.save(); } if (ok()) note();
 }
 // ---------- moving around ----------
 function go(k, instant) {

@@ -21,6 +21,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS boxes (user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, at INTEGER NOT NULL, size INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (user, name))`,
   `CREATE TABLE IF NOT EXISTS autos (user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, id TEXT NOT NULL, cc TEXT, li TEXT, speed TEXT NOT NULL, pub TEXT NOT NULL, state TEXT, PRIMARY KEY (user, id))`,
   `CREATE TABLE IF NOT EXISTS challenges (c TEXT PRIMARY KEY, exp INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS health (day INTEGER NOT NULL, what TEXT NOT NULL, why TEXT NOT NULL, phone INTEGER NOT NULL, n INTEGER NOT NULL, ms INTEGER NOT NULL, PRIMARY KEY (day, what, why, phone))`,
   `CREATE TABLE IF NOT EXISTS hits (k TEXT PRIMARY KEY, n INTEGER NOT NULL, exp INTEGER NOT NULL)`,
 ];
 
@@ -46,7 +47,19 @@ async function newKey(env, q) {                                    // a passkey 
   need(KIND[q.alg], 400, 'alg'); await client(env, un64(q.client), 'webauthn.create'); const count = await device(env, un64(q.data)), spki = un64(q.spki); await opened(spki, q.alg); const a = un64(q.data), n = (a[53] << 8) | a[54]; need((a[32] & 64) && b64(a.slice(55, 55 + n)) === q.id, 400, 'id'); return [short(q.id, 1400), q.spki, q.alg, count, q.wrap ? short(q.wrap) : null, now()];
 }
 
+// what the site may count, and how a failure may be named. Nothing else gets in, so nothing personal can.
+const WHAT = ['load', 'player', 'import', 'analysis', 'game', 'engine', 'download', 'open', 'read', 'paste', 'save', 'store', 'account', 'page'], WHY = /^(ok|busy|gone|net|engine|download|timeout|full|answer|bug|memory|unreadable|elsewhere|http-\d{3}|[a-z]{2,12}\.js:\d{1,5}:\d{1,6})$/, KEPT = 90;
+const note = (env, day, x) => env.DB.prepare('INSERT INTO health VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(day, what, why, phone) DO UPDATE SET n = n + ?5, ms = ms + ?6').bind(day, x.what, x.why, x.phone ? 1 : 0, x.n, x.ms);
+// starts the update on GitHub. Its own timer can be many hours late, so this server's timer does it, or a person who asks.
+async function wake(env) {
+  const r = await fetch(`https://api.github.com/repos/${env.REPO}/actions/workflows/update.yml/dispatches`, { method: 'POST', headers: { authorization: 'Bearer ' + env.GITHUB_TOKEN, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'one-mistake' }, body: JSON.stringify({ ref: 'main' }) }).catch(() => null); need(r?.ok, 502, r ? 'http-' + r.status : 'net');
+}
 const ROUTES = {
+  async 'POST /health'(req, env) {
+    need(req.headers.get('origin') === env.ORIGIN, 403, 'origin'); await limit(env, 'h' + await visitor(req, env), 120, 3600); const text = await req.text(); need(text.length < 8000, 413, 'big'); const l = JSON.parse(text), day = Math.floor(now() / DAY), whole = (x, most) => Number.isSafeInteger(x) && x >= 0 && x <= most;
+    need(Array.isArray(l) && l.length > 0 && l.length <= 40 && l.every(x => x && WHAT.includes(x.what) && typeof x.why === 'string' && WHY.test(x.why) && whole(x.n, 10000) && x.n > 0 && whole(x.ms, 1e9)), 400, 'health'); need((await env.DB.prepare('SELECT count(*) n FROM health WHERE day = ?1').bind(day).first()).n < 1000, 503, 'full');
+    await env.DB.batch([env.DB.prepare('DELETE FROM health WHERE day < ?1').bind(day - KEPT), ...l.map(x => note(env, day, x))]); return {};
+  },
   async 'POST /begin'(req, env) { await limit(env, 'b' + await visitor(req, env), 60, 600); const c = random(32), t = now(); await env.DB.batch([env.DB.prepare('DELETE FROM challenges WHERE exp < ?1').bind(t), env.DB.prepare('DELETE FROM hits WHERE exp < ?1').bind(t), env.DB.prepare('DELETE FROM sessions WHERE exp < ?1').bind(t), env.DB.prepare('INSERT INTO challenges VALUES (?1, ?2)').bind(c, t + 300)]); return { challenge: c, rp: env.RPID }; },
   async 'POST /register'(req, env) {
     await limit(env, 'r' + await visitor(req, env), 8, DAY); const q = await req.json(), k = await newKey(env, q), user = short(q.user, 22); need((await env.DB.prepare('SELECT count(*) n FROM users').first()).n < LIMIT.users, 503, 'full');
@@ -67,17 +80,19 @@ const ROUTES = {
   async 'GET /box'(req, env, u, url) { const r = await env.DB.prepare('SELECT data FROM boxes WHERE user = ?1 AND name = ?2').bind(u, url.searchParams.get('name') || '').first(); need(r, 404, 'none'); return new Response(r.data); },
   async 'PUT /box'(req, env, u, url) { return keep(env, u, url.searchParams.get('name') || '', await req.text(), url.searchParams.get('was')); },
   async 'DELETE /box'(req, env, u, url) { await env.DB.prepare('DELETE FROM boxes WHERE user = ?1 AND name = ?2').bind(u, url.searchParams.get('name') || '').run(); return {}; },
-  async 'GET /auto'(req, env, u) { return { autos: (await env.DB.prepare("SELECT id, json_extract(state, '$.updated') updated FROM autos WHERE user = ?1").bind(u).all()).results }; },
+  async 'GET /auto'(req, env, u) { return { autos: (await env.DB.prepare("SELECT id, json_extract(state, '$.updated') updated FROM autos WHERE user = ?1").bind(u).all()).results, now: !!env.GITHUB_TOKEN }; },
+  async 'POST /update'(req, env, u) { need(env.GITHUB_TOKEN, 503, 'not set up'); need(await env.DB.prepare('SELECT 1 FROM autos WHERE user = ?1').bind(u).first(), 409, 'off'); await limit(env, 'u' + u, 1, 1800); await limit(env, 'update', 12, 3600); await wake(env); return {}; },
   async 'PUT /auto'(req, env, u) {                                // the 12-hour update needs the chess names and a key to seal with. Nothing else.
     const q = await req.json(); need((q.cc || q.li) && [q.cc, q.li].every(x => !x || WHO.test(x)) && SPEEDS.includes(q.speed) && /^[\w-]{80,100}$/.test(q.pub), 400, 'auto'); need((await env.DB.prepare('SELECT count(*) n FROM autos WHERE user = ?1 AND id <> ?2').bind(u, short(q.id, 24)).first()).n < 3, 409, 'many');
     await env.DB.prepare('INSERT INTO autos VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL) ON CONFLICT(user, id) DO UPDATE SET cc = ?3, li = ?4, speed = ?5, pub = ?6').bind(u, q.id, q.cc || null, q.li || null, q.speed, q.pub).run(); return {};
   },
   async 'DELETE /auto'(req, env, u, url) { await env.DB.prepare('DELETE FROM autos WHERE user = ?1 AND id = ?2').bind(u, url.searchParams.get('id') || '').run(); return {}; },
   // only for the update that runs on GitHub, which proves itself with GitHub's own signature
+  async 'GET /health'(req, env) { await robot(req, env); return { rows: (await env.DB.prepare('SELECT what, why, phone, sum(n) n, sum(ms) ms FROM health WHERE day > ?1 GROUP BY what, why, phone').bind(Math.floor(now() / DAY) - 7).all()).results }; },
   async 'GET /jobs'(req, env) { await robot(req, env); return { jobs: (await env.DB.prepare('SELECT * FROM autos ORDER BY state IS NOT NULL, user').all()).results }; },
   async 'PUT /job'(req, env, u, url) { await robot(req, env); const g = k => url.searchParams.get(k) || '', job = await env.DB.prepare('SELECT 1 FROM autos WHERE user = ?1 AND id = ?2').bind(g('user'), g('id')).first(); need(job, 404, 'gone'); if (g('part')) return keep(env, g('user'), `${g('id')}/s-${g('part')}`, await req.text()); const s = await req.text(); need(s.length < 200000, 413, 'big'); await env.DB.prepare('UPDATE autos SET state = ?3 WHERE user = ?1 AND id = ?2').bind(g('user'), g('id'), s).run(); return {}; },
 };
-const OPEN = ['POST /begin', 'POST /register', 'POST /login', 'POST /recover', 'GET /jobs', 'PUT /job'];
+const OPEN = ['POST /begin', 'POST /register', 'POST /login', 'POST /recover', 'GET /jobs', 'PUT /job', 'POST /health', 'GET /health'];
 // was: the version this device last saw. If another device wrote since, nothing is overwritten and this one looks again first.
 async function keep(env, u, name, data, was = null) {
   need(NAME.test(name), 400, 'name'); need(data.length > 0 && data.length <= LIMIT.box, 413, 'big'); need(/^[\w-]+$/.test(data), 400, 'data'); const r = await env.DB.prepare('SELECT count(*) n, coalesce(sum(size), 0) s FROM boxes WHERE user = ?1 AND name <> ?2').bind(u, name).first(); need(r.n < LIMIT.boxes && r.s + data.length <= LIMIT.total, 413, 'full');
@@ -90,15 +105,20 @@ let jwks; async function robot(req, env) {
   const key = await crypto.subtle.importKey('jwk', { kty: k.kty, n: k.n, e: k.e }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']); need(await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, un64(s), enc.encode(`${h}.${p}`)), 403, 'token');
 }
 
+const ready = async (env, go) => { try { return await go(); } catch (e) { if (!/no such table/.test(e.message)) throw e; await env.DB.batch(TABLES.map(t => env.DB.prepare(t))); return go(); } };
 export default {
+  // at the times in wrangler.jsonc. Whether it worked is counted with everything else, so the next report shows it.
+  async scheduled(event, env) {
+    if (!env.GITHUB_TOKEN) return; let why = 'ok'; for (let i = 0; i < 3; i++) { why = await wake(env).then(() => 'ok', e => e.message); if (why === 'ok') break; await new Promise(f => setTimeout(f, env.PAUSE ?? 10000)); }
+    await ready(env, () => note(env, Math.floor(now() / DAY), { what: 'update', why, n: 1, ms: 0 }).run());
+  },
   async fetch(req, env) {
     const cors = { 'access-control-allow-origin': env.ORIGIN, 'access-control-allow-methods': 'GET, POST, PUT, DELETE', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '86400', vary: 'Origin', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     const reply = (body, status = 200, type = 'application/json') => new Response(body, { status, headers: { ...cors, 'content-type': type } });
     try {
       const url = new URL(req.url), name = `${req.method} ${url.pathname}`, run = Object.hasOwn(ROUTES, name) && ROUTES[name]; need(run, 404, 'nothing here'); need(+(req.headers.get('content-length') || 0) <= LIMIT.box, 413, 'big');
-      const go = async () => run(req, env, OPEN.includes(name) ? null : await who(req, env), url); let out;
-      try { out = await go(); } catch (e) { if (!/no such table/.test(e.message)) throw e; await env.DB.batch(TABLES.map(t => env.DB.prepare(t))); out = await go(); }
+      const go = async () => run(req, env, OPEN.includes(name) ? null : await who(req, env), url), out = await ready(env, go);
       return out instanceof Response ? reply(out.body, 200, 'text/plain') : reply(JSON.stringify(out));
     } catch (e) { const s = e instanceof Bad ? e.status : e instanceof SyntaxError ? 400 : 500; if (s === 500) console.error(e.message); return reply(JSON.stringify({ error: s === 500 ? 'try again' : e.message }), s); }
   },

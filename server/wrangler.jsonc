@@ -2,6 +2,7 @@
   "name": "one-mistake",
   "main": "worker.js",
   "compatibility_date": "2026-12-01",
+  "triggers": { "crons": ["0 1,13 * * *"] },                     // 04:00 and 16:00 in Riyadh
   "vars": { "ORIGIN": "https://z55h.github.io", "RPID": "z55h.github.io", "REPO": "z55h/Chess-Trainer" },
   "d1_databases": [{ "binding": "DB", "database_name": "one-mistake" }]
 }

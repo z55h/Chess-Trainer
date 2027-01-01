@@ -6,6 +6,7 @@ import * as A from './account.js';
 import { T, dress, switchLang } from './text.js';
 import * as study from './study.js';
 import * as E from './live.js';
+import { count, counting } from './health.js';
 const { answer, today } = store;
 
 const $ = id => document.getElementById(id), n2 = x => x.toFixed(2), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), mv = s => `<bdi>${esc(s)}</bdi>`;
@@ -63,7 +64,7 @@ new ResizeObserver(() => drawn?.()).observe($('chart'));
 
 // ---------- "analyse now": fetch this player's new games and score them here, several at a time ----------
 const say = t => $('status').textContent = t, scanText = n => $('scan').textContent = job ? T.stopScan : n ? T.scanNew(n) : T.scan;
-async function look(n) { const p = me, l = (await missing(p, { have: new Set(db.games.map(g => g.id)), full: db.full && !n, last: lastOf(db.games) }, { first: n || USUAL })).games; if (p === me && !job) scanText(l.length); return l; }
+async function look(n) { const p = me, t = Date.now(), r = await missing(p, { have: new Set(db.games.map(g => g.id)), full: db.full && !n, last: lastOf(db.games) }, { first: n || USUAL }).catch(x => { count('import', x); throw x; }), l = r.games; if (r.failed.length) r.failed.forEach(x => count('import', x)); else count('import', 'ok', Date.now() - t); if (p === me && !job) scanText(l.length); return l; }
 const narrow = (n, d) => n && d.games.length && (d.games.length > n || d.games.length > 400);      // does this choice show something the usual page would not?
 // positions looked at for every move, and again for every suspected mistake. mark: how good this analysis is, so a better one of the same game wins
 const NODES = e => ({ quick: 20000, deep: 150000, mark: e.full ? 300 : 150 });
@@ -79,11 +80,11 @@ async function scan(n) {
     const total = todo.length; let done = 0, bad = 0, next = 0; $('runBox').hidden = false; $('run').style.width = '0'; say(T.working(games(total))); if (total > 20) awake = await navigator.wakeLock?.request('screen').catch(() => null);      // a sleeping phone stops the engine
     await isolate(); if (E.strong() && !(await E.haveFull())) { $('useLight').hidden = false; await E.prepare(x => { if (job === my) { $('run').style.width = x * 100 + '%'; say(T.getting(Math.round(x * 100))); } }); $('useLight').hidden = true; if (job !== my) { stopped = true; return; } $('run').style.width = '0'; say(T.working(games(total))); }
     pool = await E.team(); const start = Date.now(), usual = pool[0];
-    const work = async e => { while (next < total && job === my) { const g = todo[next++]; let r; try { r = await analyseGame(g, e, NODES(e)); } catch (x) { if (!e.full || job !== my) throw x; e.quit(); E.broken(); e = await E.light(); pool.push(e); r = await analyseGame(g, e, NODES(e)); } if (job !== my) return; store.addLocal(d, r); d.updated = Math.floor(Date.now() / 1000); bad += r.errors.length; done++; $('run').style.width = done / total * 100 + '%'; say(T.progress(done, total, first)); if (done % Math.max(5, Math.round(d.games.length / 40)) === 0 || done === total) { await store.saveDb(p, d); if (me === p && !$('home').hidden) home(); } } };
+    const work = async e => { while (next < total && job === my) { const g = todo[next++], t = Date.now(); let r; try { r = await analyseGame(g, e, NODES(e)); } catch (x) { if (job === my) count('game', x); if (!e.full || job !== my) throw x; e.quit(); E.broken(); e = await E.light(); pool.push(e); r = await analyseGame(g, e, NODES(e)); } if (job !== my) return; count('game', 'ok', Date.now() - t); store.addLocal(d, r); d.updated = Math.floor(Date.now() / 1000); bad += r.errors.length; done++; $('run').style.width = done / total * 100 + '%'; say(T.progress(done, total, first)); if (done % Math.max(5, Math.round(d.games.length / 40)) === 0 || done === total) { await store.saveDb(p, d); if (me === p && !$('home').hidden) home(); } } };
     await Promise.all(pool.slice().map(work));
-    if (job !== my) { stopped = true; return; } if (total >= 10) E.setPace(usual, (Date.now() - start) / 1000 / total);
+    if (job !== my) { stopped = true; return; } count('analysis', 'ok', Date.now() - start); if (total >= 10) E.setPace(usual, (Date.now() - start) / 1000 / total);
     d.full = true; delete d.want; await store.saveDb(p, d); scanText(0); job = 0; if (me === p && want) { const id = keep(want); if (narrow(want, d)) show(id); } if (me === p && !$('home').hidden) home(); const k = plan(me === p ? cur() : d).focus?.kind; say(T.finished(games(total), T.mistakes(bad), k && KIND[k][0]));
-  } catch (x) { say(x.message === 'engine' ? T.noEngine : T.noSites); } finally { $('useLight').hidden = true; pool.forEach(e => e.quit()); awake?.release?.().catch(() => {}); if (job === my || !job) { job = 0; scanText(0); $('nOpen').hidden = false; $('runBox').hidden = true; } if (me === p && !stopped) catchUp().catch(() => {}); }
+  } catch (x) { if (job === my) count('analysis', x); say(x.message === 'engine' ? T.noEngine : T.noSites); } finally { $('useLight').hidden = true; pool.forEach(e => e.quit()); awake?.release?.().catch(() => {}); if (job === my || !job) { job = 0; scanText(0); $('nOpen').hidden = false; $('runBox').hidden = true; } if (me === p && !stopped) catchUp().catch(() => {}); }
 }
 // quietly afterwards: the moves of older games, and the same count of mistakes for the people on the other side of the board
 let quiet = null; const tried = new WeakSet(), hush = () => { const q = quiet; quiet = null; q?.pool.forEach(e => e.quit()); };
@@ -256,10 +257,10 @@ function startPage() {
 async function check() {
   const cc = $('inCc').value.trim().replace(/^@/, ''), li = $('inLi').value.trim().replace(/^@/, ''); if (!cc && !li) return tell(T.needName);
   for (const [u, s] of [[cc, 'Chess.com'], [li, 'Lichess']]) if (u && !goodName(u)) return tell(T.badName(s));
-  $('check').disabled = true; tell(T.looking); const speeds = {}, names = {};
+  $('check').disabled = true; tell(T.looking); const t0 = Date.now(); const speeds = {}, names = {};
   try {
-    for (const [k, u, s] of [['cc', cc, 'Chess.com'], ['li', li, 'Lichess']]) { if (!u) continue; const r = await findPlayer(k, u); if (!r) return tell(T.notFound(u, s)); names[k] = r.name; for (const [q, v] of Object.entries(r.speeds)) (speeds[q] ||= []).push([s, v]); }
-  } catch (x) { const p = { name: cc || li, ...(cc && { cc }), ...(li && { li }), speed: 'all' }; if (!store.live && (await fetch(`data/seed/${keyOf(p)}.json`).catch(() => ({}))).ok) return open(p); return tell(/ 429$/.test(x.message) ? T.busySite : T.noSites); } finally { $('check').disabled = false; }
+    for (const [k, u, s] of [['cc', cc, 'Chess.com'], ['li', li, 'Lichess']]) { if (!u) continue; const r = await findPlayer(k, u); if (!r) return tell(T.notFound(u, s)); names[k] = r.name; for (const [q, v] of Object.entries(r.speeds)) (speeds[q] ||= []).push([s, v]); } count('player', 'ok', Date.now() - t0);
+  } catch (x) { count('player', x); const p = { name: cc || li, ...(cc && { cc }), ...(li && { li }), speed: 'all' }; if (!store.live && (await fetch(`data/seed/${keyOf(p)}.json`).catch(() => ({}))).ok) return open(p); return tell(/ 429$/.test(x.message) ? T.busySite : T.noSites); } finally { $('check').disabled = false; }
   const l = SPEEDS.filter(q => speeds[q]); if (!l.length) return tell(T.noGames);
   const total = l.reduce((a, q) => a + speeds[q].reduce((x, y) => x + y[1].games, 0), 0); found = { name: names.cc || names.li, ...(names.cc && { cc: names.cc }), ...(names.li && { li: names.li }), speed: 'all' }; tell('');
   $('form').hidden = true; $('confirm').hidden = false; { const join = A.can && !A.signedIn(); $('begin').textContent = join ? T.beginNew : T.begin; $('guest').hidden = $('joinNote').hidden = !join; } $('knownBox').hidden = true; $('cfText').innerHTML = T.found(mv(found.name));
@@ -289,15 +290,15 @@ const redraw = () => { if (!$('home').hidden) home(); if (!$('games').hidden) ga
 
 // ---------- my account ----------
 const REASON = e => (e.name === 'NotAllowedError' || e.name === 'AbortError' ? T.noKey : e.name === 'InvalidStateError' ? T.hasKey : e.status === 0 ? T.noServer : e.status === 404 ? T.noAccount : e.status === 429 ? T.tooMany : e.message === 'code' ? T.badCode : e.status === 503 ? T.noRoom : T.failed);
-const doing = async (out, f) => { $(out).textContent = T.moment; try { await f(); if ($(out).textContent === T.moment) $(out).textContent = ''; } catch (e) { $(out).textContent = REASON(e); } };
+const doing = async (out, f) => { $(out).textContent = T.moment; try { await f(); count('account'); if ($(out).textContent === T.moment) $(out).textContent = ''; } catch (e) { count('account', e); $(out).textContent = REASON(e); } };
 function account() {
-  $('meName').innerHTML = mv(me.name); $('meWhat').innerHTML = [me.cc && mv(`Chess.com: ${me.cc}`), me.li && mv(`Lichess: ${me.li}`), ].filter(Boolean).join('<br>');
+  $('health').hidden = !counting; $('meName').innerHTML = mv(me.name); $('meWhat').innerHTML = [me.cc && mv(`Chess.com: ${me.cc}`), me.li && mv(`Lichess: ${me.li}`), ].filter(Boolean).join('<br>');
   $('types').innerHTML = SPEEDS.map(q => `<button type="button" class="alt" data-q="${q}" aria-pressed="${q === me.speed}">${SPEED[q]}</button>`).join(''); for (const k of ['accMsg', 'autoMsg', 'inviteMsg', 'wipeMsg']) $(k).textContent = '';
   const on = A.signedIn(), old = A.expired(); $('accSec').hidden = !A.can; $('accText').textContent = old ? T.accOld : on ? T.accOn : T.accOff; $('accNote').textContent = on && !old && store.savedAt ? T.savedAt(clockOf(store.savedAt)) : ''; $('accNew').hidden = on; $('accIn').hidden = on && !old; $('accKey').hidden = $('accCode').hidden = $('accOut').hidden = !on || old; $('accKey').className = A.info()?.bare ? '' : 'alt';
-  $('autoSec').hidden = !on || old; $('wipe').hidden = on; $('accDel').hidden = !on || old; if (on && !old) { const mine = me; $('autoText').textContent = T.moment; $('auto').hidden = true; store.auto(me).then(showAuto).catch(() => { if (me === mine) $('autoText').textContent = T.noServer; }); }
+  $('autoSec').hidden = !on || old; $('wipe').hidden = on; $('accDel').hidden = !on || old; if (on && !old) { const mine = me; $('autoText').textContent = T.moment; $('auto').hidden = $('autoNow').hidden = true; store.auto(me).then(showAuto).catch(() => { if (me === mine) $('autoText').textContent = T.noServer; }); }
 }
 const clockOf = t => new Intl.DateTimeFormat(T.date, { hour: 'numeric', minute: '2-digit' }).format(new Date(t));
-let autoOn = false; function showAuto(r) { autoOn = r.on; $('auto').hidden = false; $('autoText').textContent = r.on ? (r.updated ? T.autoOn(when(r.updated)) : T.autoFirst) : T.autoOff; $('auto').textContent = r.on ? T.stop : T.start; $('auto').className = r.on ? 'alt' : ''; }
+let autoOn = false; function showAuto(r) { autoOn = r.on; $('auto').hidden = false; $('autoNow').hidden = !r.on || !r.now; $('autoText').textContent = r.on ? `${r.updated ? T.autoOn(when(r.updated)) : T.autoFirst}${r.now ? ' ' + T.autoTimes(clockOf(Date.UTC(2027, 0, 1, 1)), clockOf(Date.UTC(2027, 0, 1, 13))) : ''}` : T.autoOff; $('auto').textContent = r.on ? T.stop : T.start; $('auto').className = r.on ? 'alt' : ''; }
 // the line on the main page for someone whose results are only on this device
 function keepBox() { const old = A.expired(); $('keepSec').hidden = !A.can || (A.signedIn() && !old) || !!job; $('keepText').textContent = old ? T.accOld : T.keepText; $('keepNew').hidden = old; }
 // a new account takes in what is already on this device; the recovery code is shown once
@@ -313,17 +314,18 @@ async function entered() {                                        // signed in: 
 }
 async function share(text, url, out, msg, secret) { if (!secret) try { if (navigator.share) { await navigator.share({ text, url }); return; } } catch (e) { if (e.name === 'AbortError') return; } try { await navigator.clipboard.writeText(url); $(out).textContent = msg; } catch { $(out).innerHTML = `<bdi style="overflow-wrap:anywhere;user-select:all">${esc(url)}</bdi>`; } }
 // ---------- wiring ----------
-$('form').onsubmit = e => { e.preventDefault(); check(); }; $('begin').onclick = async () => { if (!found) return; const p = found, n = amount; if (A.can && !A.signedIn()) { $('begin').disabled = true; tell(T.moment); try { const code = await A.register(p.name); tell(''); await showCode(code); } catch (e) { return tell(REASON(e)); } finally { $('begin').disabled = false; } } open(p, 'home', n); }; $('guest').onclick = () => found && open(found, 'home', amount); $('nOpen').onclick = () => { const show = $('nBox').hidden; if (show) amount = USUAL; countBox(show); };
+$('form').onsubmit = e => { e.preventDefault(); check(); }; $('begin').onclick = async () => { if (!found) return; const p = found, n = amount; if (A.can && !A.signedIn()) { $('begin').disabled = true; tell(T.moment); try { const code = await A.register(p.name); count('account'); tell(''); await showCode(code); } catch (e) { count('account', e); return tell(REASON(e)); } finally { $('begin').disabled = false; } } open(p, 'home', n); }; $('guest').onclick = () => found && open(found, 'home', amount); $('nOpen').onclick = () => { const show = $('nBox').hidden; if (show) amount = USUAL; countBox(show); };
 $('useLight').onclick = () => E.choose(false); $('nGo').onclick = () => { const n = amount; countBox(false); show(null); job = 0; home(); scan(n); }; $('nEnd').onclick = () => { show(null); home(); scrollTo(0, 0); };
 $('saved').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.del) { const id = b.dataset.del; if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = T.delSure; setTimeout(() => { if (b.isConnected) { b.classList.remove('sure'); b.textContent = T.del; } }, 5000); return; } store.progress.saved[id] = { gone: 1 }; store.saveProgress(); if (once?.id === id) show(null); return home(); } if (job) return; show(b.dataset.id); home(); scrollTo(0, 0); }; $('redo').onclick = () => startPage();
 $('change').onclick = () => startPage(); $('types').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.q !== me.speed) open({ name: me.name, ...(me.cc && { cc: me.cc }), ...(me.li && { li: me.li }), speed: b.dataset.q }); }; $('toMe').onclick = () => view('me'); $('toHome').onclick = () => view('home'); $('toGames').onclick = () => view('games'); $('toOpen').onclick = () => view('openings');
 $('gPick').onclick = e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.k; shown = 30; gamesPage(); } }; $('gMore').onclick = () => { shown += 50; gamesPage(); }; $('gList').onclick = e => { const b = e.target.closest('[data-g]'); if (b) study.openGame(db.games.find(g => g.id === b.dataset.g)); };
-$('gGo').onclick = () => { if (!study.openText($('gPaste').value)) $('gMsg').textContent = T.gBad; }; $('gEmpty').onclick = () => study.openEmpty();
+$('gGo').onclick = () => { const ok = study.openText($('gPaste').value); if ($('gPaste').value.trim()) count('paste', ok ? 'ok' : 'unreadable'); if (!ok) $('gMsg').textContent = T.gBad; }; $('gEmpty').onclick = () => study.openEmpty();
 $('oPick').onclick = e => { const b = e.target.closest('button'); if (b) { side = b.dataset.k; openings(); } }; $('oList').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.g) return study.openGame(db.games.find(g => g.id === b.dataset.g)); train(null, due(openings.of[b.dataset.fam], x => x.id).slice(0, 10).map(x => ({ id: x.id, err: x })), 'openings'); };
 $('start-train').onclick = () => train(plan(cur()).focus.kind); $('scan').onclick = async () => { if (!job) { show(null); return scan(); } const d = db, p = me; job = 0; delete d.want; if (d.games.length) d.full = true; await store.saveDb(p, d); if (me !== p) return; scanText(0); $('nOpen').hidden = false; $('runBox').hidden = true; home(); if (d.games.length < ENOUGH) say(T.stopped); }; $('quit').onclick = $('back').onclick = () => view(ret); $('again').onclick = () => train(current);
 $('peek').onclick = () => train(peekItem.kind, [{ id: peekItem.id, err: peekItem }]);
 $('queue').onclick = e => { const b = e.target.closest('button'); if (b) train(b.dataset.k); };
 $('recent').onclick = e => { const b = e.target.closest('[data-e]'), o = e.target.closest('[data-g]'); if (o) return study.openGame(db.games.find(g => g.id === o.dataset.g)); if (b) { const x = db.errors.find(x => x.id === b.dataset.e); train(x.kind, [{ id: x.id, err: x }]); } };
+$('autoNow').onclick = () => doing('autoMsg', async () => { try { await A.call('POST', '/update', {}); $('autoMsg').textContent = T.autoAsked; } catch (e) { if (e.status !== 429) throw e; $('autoMsg').textContent = T.autoWait; } });
 $('auto').onclick = () => doing('autoMsg', async () => showAuto(await store.auto(me, !autoOn)));
 $('accNew').onclick = () => doing('accMsg', async () => { await signUp(me.name); account(); }); $('keepNew').onclick = () => doing('keepMsg', async () => { await signUp(me.name); home(); });
 for (const k of ['accIn', 'keepIn', 'toIn']) $(k).onclick = signInBox; $('inClose').onclick = () => $('inBox').close(); $('inOther').onclick = () => askCode(T.inCodeText);
@@ -341,7 +343,7 @@ if (store.sourceLink) for (const k of ['source', 'source2']) { $(k).href = store
 study.setup({ at, legal, san, after, mv, when, score, reason, pause, view, me: () => me, save: () => store.saveDb(me, db), speed: q => SPEED[q] || '', errors: id => db.errors.filter(e => e.g === id), train: e => train(null, [{ id: e.id, err: e }], 'study') });
 (async () => {
   puzzles = await fetch('data/puzzles.json').then(r => r.json()).catch(() => ({}));
-  const p = store.active(); if (p) await open({ ...p }); else { startPage(); if (A.signedIn()) entered(); }
+  const p = store.active(); if (p) await open({ ...p }); else { startPage(); if (A.signedIn()) entered(); } count('load', 'ok', performance.now());
   if ('serviceWorker' in navigator && /github\.io$|^localhost$/.test(location.hostname)) {
     const ready = navigator.serviceWorker.register('sw.js').catch(() => null);       // once it is in charge, one reload lets the engine use several cores
     const again = () => { const busy = job || document.querySelector('dialog[open]') || !$('study').hidden || !$('train').hidden || (!$('start').hidden && ($('inCc').value || $('inLi').value)); if (self.crossOriginIsolated || +sessionStorage.getItem('ct.iso') > 1 || busy) return; sessionStorage.setItem('ct.iso', +sessionStorage.getItem('ct.iso') + 1); location.reload(); }; if (navigator.serviceWorker.controller) again(); else { navigator.serviceWorker.addEventListener('controllerchange', again); ready.then(r => r?.active && again()); }      // it can be there already without being in charge of this visit

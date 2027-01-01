@@ -2,11 +2,11 @@
 // also in locked boxes on the server, so it is there on every device. Nobody else's results are ever loaded.
 import { addGame, keyOf } from './core.js';
 import { newKey, publicOf, isKey, unseal, un64 } from './crypto.js';
-import * as A from './account.js';
+import * as A from './account.js'; import { count } from './health.js';
 export const DAY = 86400000, STEPS = [0, 1, 3, 7, 16, 35];
 const opening = new Promise((ok, no) => { const r = indexedDB.open('trainer', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }).catch(() => null), memory = new Map();
 const tx = async (mode, f) => { const d = await opening; if (!d) return; return new Promise((ok, no) => { const r = f(d.transaction('kv', mode).objectStore('kv')); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); };
-const read = async (k, d) => { try { return (await tx('readonly', s => s.get(k))) ?? memory.get(k) ?? d; } catch { return memory.get(k) ?? d; } }, write = async (k, v) => { memory.set(k, v); try { await tx('readwrite', s => s.put(v, k)); } catch { /* private mode: kept until the tab closes */ } }, erase = async k => { memory.delete(k); try { await tx('readwrite', s => s.delete(k)); } catch { /* ignore */ } };
+const read = async (k, d) => { try { return (await tx('readonly', s => s.get(k))) ?? memory.get(k) ?? d; } catch { return memory.get(k) ?? d; } }, write = async (k, v) => { memory.set(k, v); try { await tx('readwrite', s => s.put(v, k)); } catch (x) { count('store', x); /* private mode: kept until the tab closes */ } }, erase = async k => { memory.delete(k); try { await tx('readwrite', s => s.delete(k)); } catch { /* ignore */ } };
 const small = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } } };
 const json = (u, d) => fetch(u, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : d)).catch(() => d), same = (a, b) => (a || '').toLowerCase() === (b || '').toLowerCase();
 const host = /^([\w-]+)\.github\.io$/.exec(location.hostname), repo = host ? `${host[1]}/${location.pathname.split('/')[1] || host[0]}` : null;
@@ -86,18 +86,18 @@ async function syncOne(p, db, prog, list) {
 let timer = 0, busy = null; export let savedAt = 0;
 export const later = (ms = 20000) => { if (A.signedIn() && !A.expired() && !timer) timer = setTimeout(() => sync().catch(() => {}), ms); };
 export const sync = every => (busy ??= (async () => {             // look, take what is new, add what is missing. Again if another device wrote meanwhile.
-  clearTimeout(timer); timer = 0; if (!A.signedIn()) return { on: false }; let news = 0;
+  clearTimeout(timer); timer = 0; if (!A.signedIn()) return { on: false }; const t = Date.now(); let news = 0;
   for (let i = 0; ; i++) try {
     const list = await A.boxes(); await syncPlayers(list); if (now) { const { p, db } = now; news += await syncOne(p, db, progress, list); }
     if (every) for (const p of players()) if (p.key !== now?.p.key) { const db = await read('db:' + p.key, null); if (db?.games?.length) await syncOne(p, db, { ...blank(), ...await read('progress:' + p.key, {}) }, list); }
-    savedAt = Date.now(); return { on: true, news };
-  } catch (e) { if (e.status !== 409 || i > 3) throw e; }
+    savedAt = Date.now(); count('save', 'ok', savedAt - t); return { on: true, news };
+  } catch (e) { if (e.status !== 409 || i > 3) { count('save', e); throw e; } }
 })().finally(() => { busy = null; }));
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && timer) sync().catch(() => {}); });
 
 // ----- the 12-hour update: on for whoever is open, unless the account turned it off -----
 export async function auto(p, want) {                             // want: true or false to switch it, nothing to look
-  if (!A.signedIn()) return { on: false }; if (want != null) { A.mark({ auto: want }); later(0); } const box = await A.playerBox(p.key), l = (await A.call('GET', '/auto')).autos, it = l.find(a => a.id === box), on = A.info().auto ?? true;
+  if (!A.signedIn()) return { on: false }; if (want != null) { A.mark({ auto: want }); later(0); } const box = await A.playerBox(p.key), got = await A.call('GET', '/auto'), l = got.autos, it = l.find(a => a.id === box), on = A.info().auto ?? true;
   if (on && !it) { for (const a of l.sort((a, b) => (a.updated || 0) - (b.updated || 0)).slice(0, Math.max(0, l.length - 2))) await A.call('DELETE', '/auto?id=' + a.id); await A.call('PUT', '/auto', { id: box, ...(p.cc && { cc: p.cc }), ...(p.li && { li: p.li }), speed: p.speed, pub: publicOf(p.secret) }); }
-  if (!on) for (const a of l) await A.call('DELETE', '/auto?id=' + a.id); return { on, updated: it?.updated };
+  if (!on) for (const a of l) await A.call('DELETE', '/auto?id=' + a.id); return { on, updated: it?.updated, now: !!got.now };
 }

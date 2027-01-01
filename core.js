@@ -217,13 +217,19 @@ export const keyOf = p => `${p.cc ? 'cc-' + p.cc : 'li-' + p.li}${p.speed === 'b
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', same = (a, b) => (a || '').toLowerCase() === (b || '').toLowerCase();
 const moveList = c => c.history({ verbose: true }).map(m => m.from + m.to + (m.promotion || ''));
 
+// an error in one word. Never its message: that can hold a name or a piece of an answer, and these words end up in public logs.
+export function whyOf(e) {
+  const m = String(e?.message || ''), s = e?.status || +(/^(?:cc|li|server) (\d+)$/.exec(m)?.[1] || 0); if (s) return s === 429 ? 'busy' : s === 404 || s === 410 ? 'gone' : 'http-' + s;
+  if (m === 'engine' || m === 'download') return m; if (m === 'quit' || e?.name === 'AbortError' || e?.name === 'NotAllowedError') return 'cancelled'; if (e?.name === 'TimeoutError') return 'timeout'; if (e?.name === 'QuotaExceededError') return 'full';
+  return m === 'net' || m === 'server 0' || /fetch|load failed|network/i.test(m) ? 'net' : e instanceof SyntaxError ? 'answer' : 'bug';
+}
 // does this account exist, and what does it play? null = no such player
 export async function findPlayer(site, user, get = fetch) {
   const r = await get(site === 'cc' ? `https://api.chess.com/pub/player/${user.toLowerCase()}` : `https://lichess.org/api/user/${user}`);
   if (r.status === 404 || r.status === 410) return null; if (!r.ok) throw new Error(site + ' ' + r.status);
   const d = await r.json(), out = {}; if (d.disabled || d.closed) return null;
   if (site === 'li') { for (const s of SPEEDS.slice(1)) { const x = d.perfs?.[s === 'daily' ? 'correspondence' : s]; if (x?.games) out[s] = { rating: x.rating, games: x.games }; } return { name: d.username, speeds: out }; }
-  const st = await (await get(`https://api.chess.com/pub/player/${user.toLowerCase()}/stats`)).json();
+  const q = await get(`https://api.chess.com/pub/player/${user.toLowerCase()}/stats`); if (!q.ok) throw new Error('cc ' + q.status); const st = await q.json();
   for (const s of SPEEDS.slice(1)) { const x = st['chess_' + s]; if (x?.last) out[s] = { rating: x.last.rating, games: x.record.win + x.record.loss + x.record.draw, last: x.last.date }; }
   return { name: d.url?.split('/').pop() || d.username, speeds: out };
 }
@@ -233,7 +239,8 @@ export async function chesscomGames(user, { since = 0, speed = 'all', max = 100,
   const out = [], from = new Date(since * 1000).toISOString().slice(0, 7).replace('-', '/');
   for (const url of (await r.json()).archives.reverse()) {
     if (url.slice(-7) < from || out.length >= max) break;
-    for (const g of (await (await get(url)).json()).games.reverse()) {
+    const month = await get(url); if (!month.ok) throw new Error('cc ' + month.status);
+    for (const g of (await month.json()).games.reverse()) {
       if (out.length >= max || g.end_time <= since) break;
       if ((speed !== 'all' && g.time_class !== speed) || g.rules !== 'chess' || !g.pgn || (g.initial_setup && g.initial_setup !== START)) continue;
       const c = new Chess(); try { c.loadPgn(g.pgn); } catch { continue; }
@@ -263,7 +270,8 @@ export async function missing(p, { have, full, last = {} }, { first = 100, get =
   const jobs = [], since = s => (full ? last[s] || 0 : 0);
   if (p.cc) jobs.push(chesscomGames(p.cc, { since: since('cc'), speed: p.speed, max: first, get })); if (p.li) jobs.push(lichessGames(p.li, { since: since('li'), speed: p.speed, max: first, get }));
   const r = await Promise.allSettled(jobs); if (r.every(x => x.status === 'rejected')) throw r[0].reason;
-  return { partial: r.some(x => x.status === 'rejected'), games: r.flatMap(x => x.value || []).sort((a, b) => b.t - a.t).slice(0, first).filter(g => g.moves.length >= 10 && !have.has(g.id)) };
+  const failed = r.filter(x => x.status === 'rejected').map(x => x.reason);
+  return { partial: failed.length > 0, failed, games: r.flatMap(x => x.value || []).sort((a, b) => b.t - a.t).slice(0, first).filter(g => g.moves.length >= 10 && !have.has(g.id)) };
 }
 export const lastOf = games => { const o = {}; for (const g of games) { const s = g.id.slice(0, 2); o[s] = Math.max(o[s] || 0, g.t); } return o; };
 export function addGame(db, r) {
