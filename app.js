@@ -68,7 +68,7 @@ const say = t => $('status').textContent = t, scanText = n => $('scan').textCont
 async function look(n) { const p = me, t = Date.now(), r = await missing(p, { have: new Set(db.games.map(g => g.id)), full: db.full && !n, last: lastOf(db.games) }, { first: n || USUAL }).catch(x => { count('import', x); throw x; }), l = r.games; if (r.failed.length) r.failed.forEach(x => count('import', x)); else count('import', 'ok', Date.now() - t); if (p === me && !job) scanText(l.length); return l; }
 const narrow = (n, d) => n && d.games.length && (d.games.length > n || d.games.length > 400);      // does this choice show something the usual page would not?
 // positions looked at for every move, and again for every suspected mistake. mark: how good this analysis is, so a better one of the same game wins
-const NODES = e => ({ quick: 20000, deep: 150000, mark: e.full ? 300 : 150 });
+const NODES = e => ({ quick: 20000, deep: 100000, mark: e.full ? 300 : 150 });
 // several cores need the page to load once more, the first time. What was asked for is already noted, so it carries on by itself.
 async function isolate() {
   const sw = navigator.serviceWorker; if (E.threaded() || !sw || !/github\.io$|^localhost$/.test(location.hostname) || +sessionStorage.getItem('ct.iso') > 1) return;
@@ -222,7 +222,7 @@ let ret = 'home'; async function train(kind, items = build(kind), from = 'home')
   dots(-1); $('play').hidden = true; $('done').hidden = false; $('again').hidden = !kind; $('back').textContent = ret === 'home' ? T.back : T.go; $('dN').innerHTML = mv(`${good}/${items.length}`); $('dT').textContent = good === items.length ? T.all : good >= items.length * .7 ? T.nice : T.retry; $('dP').textContent = kind === 'capture' ? T.endCapture : T.endOther; store.sync().catch(() => {});
 }
 // The browser's Back goes to the page before, not out of the site.
-let here = null, popped = false; function trail(v) { if (v === here) return; const s = { v }; if (!here || popped) history.replaceState(s, ''); else history.pushState(s, ''); here = v; }
+let here = null, popped = false; function trail(v) { if (v === here) return; if (!here) count('load', 'ok', performance.now()); const s = { v }; if (!here || popped) history.replaceState(s, ''); else history.pushState(s, ''); here = v; }
 addEventListener('popstate', e => {
   const open = document.querySelector('dialog[open]'); if (open) { history.pushState({ v: here }, ''); return; }
   let v = e.state?.v; if (!v) return; if (v === 'train') v = ret; if (v !== 'start' && !db && !(v === 'study' && study.isOpen())) v = 'start'; if (v === 'study' && !study.isOpen()) v = 'games';
@@ -352,7 +352,7 @@ if (store.sourceLink) for (const k of ['source', 'source2']) { $(k).href = store
 study.setup({ at, legal, san, after, mv, when, score, reason, pause, view, me: () => me, save: () => store.saveDb(me, db), speed: q => SPEED[q] || '', errors: id => db.errors.filter(e => e.g === id), train: e => train(null, [{ id: e.id, err: e }], 'study') });
 (async () => {
   fetch('data/puzzles.json').then(r => r.json()).then(x => { puzzles = x; }).catch(() => {});
-  const p = store.active(); if (p) await open({ ...p }); else { startPage(); if (A.signedIn()) entered(); } count('load', 'ok', performance.now());
+  const p = store.active(); if (p) await open({ ...p }); else { startPage(); if (A.signedIn()) entered(); }
   if ('serviceWorker' in navigator && /github\.io$|^localhost$/.test(location.hostname)) {
     const ready = navigator.serviceWorker.register('sw.js').catch(() => null);       // once it is in charge, one reload lets the engine use several cores
     const again = () => { const busy = job || document.querySelector('dialog[open]') || !$('study').hidden || !$('train').hidden || (!$('start').hidden && ($('inCc').value || $('inLi').value)); if (self.crossOriginIsolated || +sessionStorage.getItem('ct.iso') > 1 || busy) return; sessionStorage.setItem('ct.iso', +sessionStorage.getItem('ct.iso') + 1); location.reload(); }; if (navigator.serviceWorker.controller) again(); else { navigator.serviceWorker.addEventListener('controllerchange', again); ready.then(r => r?.active && again()); }      // it can be there already without being in charge of this visit

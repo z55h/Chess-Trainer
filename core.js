@@ -3,6 +3,7 @@
 import { Chess } from './vendor/chess.js';
 
 export const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+const NEAR = 3;                       // and from 3 points on it is worth a better look
 export const THRESHOLD = 10;          // a move that costs 10+ points of winning chance is a mistake
 export const WINDOW = 50;             // games used for "how often now"
 export const KINDS = ['capture', 'missed', 'pawn', 'tactic', 'mate', 'plan', 'endgame', 'opening'];
@@ -285,19 +286,24 @@ export const pack = s => (s.mate == null ? Math.max(-3000, Math.min(3000, s.cp))
 export const unpack = v => (Math.abs(v) > 9000 ? { cp: null, mate: Math.sign(v) * (10000 - Math.abs(v)) } : { cp: v, mate: null });
 // scores every position, re-checks each suspected mistake deeper, then names it
 // foe: also count the opponent's mistakes, by the same rules, to compare with. mine: false does only that.
-export async function analyseGame(g, engine, { quick = 30000, deep = 100000, onMove, foe = false, mine = true, mark = Math.round(deep / 1000) } = {}) {
-  const fens = fensOf(g.moves), seen = {}, at = async k => (seen[k] ??= await engine.score(fens[k], quick)), errors = [], f = {}; let safe = null, n = 0, step = 0;
+// Three looks, so that time goes where it matters: a glance at every position, a better look where a move seems to cost something, and a deep one before calling it a mistake.
+// From the last move to the first: what the engine learns about a position is then still in its memory for the one before it, which makes the glance as good as a much longer look.
+export async function analyseGame(g, engine, { quick = 20000, deep = 100000, glance = Math.round(quick / 4), replies = Math.round(deep * .4), foe = false, mine = true, mark = Math.round(deep / 1000) } = {}) {
+  const fens = fensOf(g.moves), seen = {}, had = {}, errors = [], f = {}, traps = []; let safe = null, n = 0;
+  const at = async (k, nodes) => { if (!((had[k] || 0) >= nodes)) { seen[k] = await engine.score(fens[k], nodes); had[k] = nodes; } return seen[k]; }, choice = k => legal(new Chess(fens[k], { skipValidation: true })).length > 1;
+  const known = !mine && g.ev?.length === fens.length; for (let k = fens.length - 1; k >= 0; k--) if (known) { seen[k] = { ...unpack(g.ev[k]), pv: [] }; had[k] = 1; } else await at(k, glance);      // the opponent's side of a game that was analysed before: the glance is already there
   for (const side of [mine && g.me, foe && other(g.me)]) for (let k = side === 'w' ? 0 : 1; side && k < g.moves.length; k += 2) {
-    const own = side === g.me, white = side === 'w'; onMove?.(++step / g.moves.length); if (own) n++;
-    if (legal(new Chess(fens[k], { skipValidation: true })).length < 2) continue;
-    const a = await at(k), b = await at(k + 1), d = chance(a, white) - chance(b, white);
-    if (d < THRESHOLD || a.pv[0] === g.moves[k]) { if (own && k >= 14 && d < 3 && chance(b, white) > 25 && quietTrap(fens[k + 1], b, g.me) && (!safe || Math.random() < .3)) safe = { fen: fens[k], mv: g.moves[k] }; continue; }
-    const a2 = await engine.score(fens[k], deep), b2 = await engine.score(fens[k + 1], deep), p0 = chance(a2, white), p1 = chance(b2, white); seen[k] = a2; seen[k + 1] = b2;
-    if (p0 - p1 < THRESHOLD || a2.pv[0] === g.moves[k] || (b2.over && b2.mate != null)) continue;
+    const own = side === g.me, white = side === 'w', cost = () => chance(seen[k], white) - chance(seen[k + 1], white), best = () => seen[k].pv[0] === g.moves[k]; if (own) n++;
+    if (!choice(k)) continue;
+    if (cost() >= NEAR && cost() < THRESHOLD * 2.5 && !best()) { await at(k + 1, quick); await at(k, quick); }
+    if (cost() < THRESHOLD || best()) { if (own && k >= 14 && cost() < 3 && chance(seen[k + 1], white) > 25 && quietTrap(fens[k + 1], seen[k + 1], g.me)) traps.push(k); continue; }
+    const b2 = await at(k + 1, deep), a2 = await at(k, deep), p0 = chance(a2, white), p1 = chance(b2, white);
+    if (p0 - p1 < THRESHOLD || best() || (b2.over && b2.mate != null)) continue;
     const kind = classify(fens[k], g.moves[k], a2, b2, k); if (!own) { const x = (f[kind.kind] ||= [0, 0]); x[0]++; x[1] += Math.round(p0) - Math.round(p1); continue; }
     const left = g.clock?.[k] ?? null, prev = k >= 2 ? g.clock?.[k - 2] : g.init;
-    errors.push({ id: g.id + '-' + k, g: g.id, t: g.t, ply: k, fen: fens[k], mv: g.moves[k], best: a2.pv.slice(0, 6), reply: b2.pv.slice(0, 6), p0: Math.round(p0), p1: Math.round(p1), ...kind, left: left == null ? null : Math.round(left), spent: left == null || prev == null ? null : +Math.max(0, prev - left + g.inc).toFixed(1), ok: await engine.good(fens[k], deep) });
+    errors.push({ id: g.id + '-' + k, g: g.id, t: g.t, ply: k, fen: fens[k], mv: g.moves[k], best: a2.pv.slice(0, 6), reply: b2.pv.slice(0, 6), p0: Math.round(p0), p1: Math.round(p1), ...kind, left: left == null ? null : Math.round(left), spent: left == null || prev == null ? null : +Math.max(0, prev - left + g.inc).toFixed(1), ok: await engine.good(fens[k], replies) });
   }
+  for (let tries = 0; traps.length && !safe && tries < 3; tries++) { const [k] = traps.splice(Math.floor(Math.random() * traps.length), 1), b = await at(k + 1, quick); if (quietTrap(fens[k + 1], b, g.me) && chance(b, g.me === 'w') > 25) safe = { fen: fens[k], mv: g.moves[k] }; }      // one quiet moment to practise on, looked at again before it is used
   const { moves, clock, init, inc, ...keep } = g, ev = []; let v = 20; for (let k = 0; k < fens.length; k++) { if (seen[k]) v = seen[k].over && seen[k].mate != null ? Math.sign(seen[k].mate) * 9999 : pack(seen[k]); ev.push(v); }
   return { game: { ...keep, d: mark, ...(mine && { n }), m: moves.join(' '), ev, ...(foe && { f }) }, errors, safe: safe && { id: g.id + '-safe', g: g.id, t: g.t, ...safe } };
 }
