@@ -5,3 +5,4 @@ data/seed
 full
 engine/stockfish-19.js
 engine/stockfish-19.wasm
+engine/stockfish-19.part*

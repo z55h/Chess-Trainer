@@ -12,28 +12,26 @@ export const strong = () => threaded() && mem.get('ct.full') !== '0' && !mem.get
 // a page that runs out of memory is closed without a word. The mark is still there when it comes back, so the light engine takes over.
 const flag = () => tab.set('ct.fullOn', used && document.visibilityState === 'visible' ? '1' : null); if (tab.get('ct.fullOn')) { tab.set('ct.fullOn', null); broken(); count('engine', 'memory'); }
 document.addEventListener('visibilitychange', flag); addEventListener('pagehide', () => tab.set('ct.fullOn', null)); export const room = { freed: null }; const take = n => { used += n; flag(); if (n < 0) setTimeout(() => room.freed?.(), 50); };
-export const haveFull = async () => { try { return (have ||= !!(await (await caches.open(KEEP)).match(where()))); } catch { return false; } };
-const STEP = 8 << 20; async function getFull(onProgress, signal) {      // a one-time download in parts, then it stays on the device. A part that arrived is kept, so a lost connection or a closed page costs at most one of them.
-  const total = 99076105, c = await caches.open(KEEP), name = i => `${where()}?part=${i}`, size = i => Math.min(STEP, total - i * STEP), all = Math.ceil(total / STEP), parts = []; let got = 0;
-  for (let i = 0; i < all; i++) {
-    let b = await (await c.match(name(i)))?.blob();
-    if (b?.size !== size(i)) {
-      const r = await fetch(where(), { signal, headers: { Range: `bytes=${i * STEP}-${i * STEP + size(i) - 1}` } }); if (!r.ok) throw new Error('download'); const whole = r.status !== 206, l = []; if (whole) { got = 0; parts.length = 0; } let n = 0;
-      for (const s = r.body.getReader(); ;) { const { done, value } = await s.read(); if (done) break; l.push(value); n += value.length; onProgress(Math.min(1, (got + n) / total)); }
-      b = new Blob(l); if (n !== (whole ? total : size(i))) throw new Error('download'); if (whole) { parts.push(b); break; }      // a host that only sends the file in one piece
-      await c.put(name(i), new Response(b)).catch(() => {});
-    }
-    parts.push(b); got += b.size; onProgress(got / total);
+const TOTAL = 99076105, STEP = 8 << 20, PARTS = Math.ceil(TOTAL / STEP), kept = i => `${where()}?part=${i}`, size = i => Math.min(STEP, TOTAL - i * STEP);      // the service worker puts the parts back together when the engine asks for the file
+const shelf = async () => { const c = await caches.open(KEEP), there = new Set((await c.keys()).map(r => r.url)); return { c, whole: there.has(where()), todo: Array.from({ length: PARTS }, (_, i) => i).filter(i => !there.has(kept(i))) }; };
+export const haveFull = async () => { try { if (!have) { const s = await shelf(); have = s.whole || !s.todo.length; } return have; } catch { return false; } };
+// A one-time download, then it stays on the device. The site has the engine in parts, each a file of its own, and a part that arrived is never asked for again, so a closed page or a lost connection costs at most one of them.
+async function getFull(onProgress, signal) {
+  const { c, whole, todo } = await shelf(); if (whole) return; let got = TOTAL - todo.reduce((a, i) => a + size(i), 0); onProgress(got / TOTAL);
+  for (const i of todo) {
+    const r = await fetch(`${FULL}.part${String(i).padStart(2, '0')}`, { signal, cache: 'no-store' }); if (!r.ok) throw new Error('download'); const l = []; let n = 0;
+    for (const s = r.body.getReader(); ;) { const { done, value } = await s.read(); if (done) break; l.push(value); n += value.length; onProgress(Math.min(1, (got + n) / TOTAL)); }
+    if (n !== size(i)) throw new Error('net'); await c.put(kept(i), new Response(new Blob(l))); got += n;      // no room to keep it: that is a failure, or it would come down again on every visit
   }
-  await c.put(where(), new Response(new Blob(parts, { type: 'application/wasm' }), { headers: { 'Content-Type': 'application/wasm' } })); have = true; for (let i = 0; i < all; i++) c.delete(name(i)).catch(() => {}); fetch(FULL + '.js').catch(() => {});
+  have = true; fetch(FULL + '.js').catch(() => {});
 }
-let getting = null, stopper = null; const hear = new Set(); export const isGetting = () => !!stopper;
+let getting = null, stopper = null, hopeless = false; const hear = new Set(); export const isGetting = () => !!stopper;
 // true once the full engine is on this device and may be used
 export async function prepare(onProgress) {
-  if (!strong()) return false; if (await haveFull()) return true; if (onProgress) hear.add(onProgress);
-  getting ??= (async () => { const t = Date.now(); stopper = new AbortController(); try { for (let k = 0; ; k++) try { await getFull(p => hear.forEach(f => f(p)), stopper.signal); break; } catch (x) { if (k > 3 || whyOf(x) !== 'net') throw x; await new Promise(f => setTimeout(f, 2000 * 2 ** k)); } count('download', 'ok', Date.now() - t); return true; } catch (x) { count('download', x); return false; } finally { getting = stopper = null; hear.clear(); } })(); return (await getting) && strong();
+  if (!strong()) return false; if (await haveFull()) return true; if (hopeless) return false; if (onProgress) hear.add(onProgress);
+  getting ??= (async () => { const t = Date.now(); stopper = new AbortController(); try { for (let k = 0, left = PARTS; ; k++) try { await getFull(p => hear.forEach(f => f(p)), stopper.signal); break; } catch (x) { if (whyOf(x) !== 'net') throw x; const now = (await shelf()).todo.length; if (now < left) { left = now; k = 0; } if (k > 3) throw x; await new Promise(f => setTimeout(f, 2000 * 2 ** k)); } count('download', 'ok', Date.now() - t); return true; } catch (x) { count('download', x); hopeless = !['net', 'cancelled'].includes(whyOf(x)); return false; } finally { getting = stopper = null; hear.clear(); } })(); return (await getting) && strong();
 }
-export async function choose(full) { if (!full) { mem.set('ct.full', '0'); return stopper?.abort(); } if (isBroken()) { have = false; try { await (await caches.open(KEEP)).delete(where()); } catch { /* ignore */ } } mem.set('ct.fullBad', null); mem.set('ct.full', '1'); }
+export async function choose(full) { if (!full) { mem.set('ct.full', '0'); return stopper?.abort(); } hopeless = false; mem.set('ct.fullBad', null); mem.set('ct.full', '1'); }
 
 // ---------- engines that answer one question at a time ----------
 const wire = (e, w) => new Promise((ok, no) => { w.onmessage = m => String(m.data).split('\n').forEach(l => e.line(l.trim())); w.onerror = () => { e.fail(); no(new Error('engine')); }; });
