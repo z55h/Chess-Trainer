@@ -13,6 +13,11 @@ test('a queen left hanging is found and named', async () => {
   const c = new Chess(); for (const m of 'e4 e5 Qh5 Nf6 Nc3 Nc6 d3 d6'.split(' ')) c.move(m); const g = { id: 'li1', t: 1, me: 'w', res: 'L', init: 300, inc: 0, clock: [], moves: c.history({ verbose: true }).map(m => m.from + m.to) };
   const r = await analyseGame(g, engineOf()); assert.ok(r.errors.length, 'a mistake is found'); assert.ok(r.errors.some(e => e.kind === 'capture'), r.errors.map(e => e.kind).join()); assert.equal(r.game.ev.length, 9);
 });
+test('quiet games are only glanced at, and the other side is not looked at all over again', async () => {
+  const c = new Chess(); for (const m of 'e4 e5 Qh5 Nf6 Nc3 Nc6 d3 d6'.split(' ')) c.move(m); const g = { id: 'li1', t: 1, me: 'w', res: 'L', init: 300, inc: 0, clock: [], moves: c.history({ verbose: true }).map(m => m.from + m.to) };
+  const e = engineOf(), asked = [], raw = e.raw.bind(e); e.raw = (f, n, m) => { asked.push(n); return raw(f, n, m); }; const r = await analyseGame(g, e, { quick: 20000, deep: 100000 }); assert.ok(asked.filter(n => n === 5000).length === 9, 'one glance for each position'); assert.ok(asked.filter(n => n === 100000).length <= 2 * (r.errors.length + 1), 'deep only around a mistake');
+  const plies = r.errors.map(x => x.ply); assert.deepEqual(plies, plies.slice().sort((a, b) => a - b)); asked.length = 0; const o = await analyseGame({ ...r.game, moves: g.moves }, e, { quick: 20000, deep: 100000, mine: false, foe: true }); assert.ok(!asked.includes(5000)); assert.equal(o.errors.length, 0); assert.ok(o.game.f); assert.equal(o.game.n, 8 / 2, 'what was known about the game stays');
+});
 test('one mistake is chosen once there are enough games', () => {
   const db = emptyDb(); for (let i = 0; i < 80; i++) addGame(db, { game: { id: 'g' + i, t: i, n: 30, me: 'w', res: 'L' }, errors: i % 2 ? [{ id: 'e' + i, g: 'g' + i, t: i, ply: 20, kind: 'capture', p0: 60, p1: 20, reply: ['a1a2'], ok: [] }] : [], safe: null }); assert.equal(plan(db).focus.kind, 'capture');
 });

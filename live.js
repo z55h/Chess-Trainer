@@ -1,5 +1,5 @@
 // The engines on this device. The full-size Stockfish is the one to use; the light one stands in while it downloads and on devices that cannot run it.
-import { Engine } from './core.js'; import { count } from './health.js';
+import { Engine, whyOf } from './core.js'; import { count } from './health.js';
 const box = (s => ({ get: k => { try { return s().getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? s().removeItem(k) : s().setItem(k, v); } catch { /* ignore */ } } })), mem = box(() => localStorage), tab = box(() => sessionStorage);
 export const threaded = () => typeof SharedArrayBuffer !== 'undefined' && self.crossOriginIsolated === true;
 export const phone = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
@@ -13,16 +13,25 @@ export const strong = () => threaded() && mem.get('ct.full') !== '0' && !mem.get
 const flag = () => tab.set('ct.fullOn', used && document.visibilityState === 'visible' ? '1' : null); if (tab.get('ct.fullOn')) { tab.set('ct.fullOn', null); broken(); count('engine', 'memory'); }
 document.addEventListener('visibilitychange', flag); addEventListener('pagehide', () => tab.set('ct.fullOn', null)); export const room = { freed: null }; const take = n => { used += n; flag(); if (n < 0) setTimeout(() => room.freed?.(), 50); };
 export const haveFull = async () => { try { return (have ||= !!(await (await caches.open(KEEP)).match(where()))); } catch { return false; } };
-async function getFull(onProgress, signal) {                     // a one-time download, then it stays on the device
-  const r = await fetch(where(), { signal }); if (!r.ok) throw new Error('download'); const total = 99076105, parts = []; let got = 0;
-  for (const s = r.body.getReader(); ;) { const { done, value } = await s.read(); if (done) break; parts.push(value); got += value.length; onProgress(Math.min(1, got / total)); }
-  if (got !== total) throw new Error('download'); await (await caches.open(KEEP)).put(where(), new Response(new Blob(parts, { type: 'application/wasm' }), { headers: { 'Content-Type': 'application/wasm' } })); have = true; fetch(FULL + '.js').catch(() => {});
+const STEP = 8 << 20; async function getFull(onProgress, signal) {      // a one-time download in parts, then it stays on the device. A part that arrived is kept, so a lost connection or a closed page costs at most one of them.
+  const total = 99076105, c = await caches.open(KEEP), name = i => `${where()}?part=${i}`, size = i => Math.min(STEP, total - i * STEP), all = Math.ceil(total / STEP), parts = []; let got = 0;
+  for (let i = 0; i < all; i++) {
+    let b = await (await c.match(name(i)))?.blob();
+    if (b?.size !== size(i)) {
+      const r = await fetch(where(), { signal, headers: { Range: `bytes=${i * STEP}-${i * STEP + size(i) - 1}` } }); if (!r.ok) throw new Error('download'); const whole = r.status !== 206, l = []; if (whole) { got = 0; parts.length = 0; } let n = 0;
+      for (const s = r.body.getReader(); ;) { const { done, value } = await s.read(); if (done) break; l.push(value); n += value.length; onProgress(Math.min(1, (got + n) / total)); }
+      b = new Blob(l); if (n !== (whole ? total : size(i))) throw new Error('download'); if (whole) { parts.push(b); break; }      // a host that only sends the file in one piece
+      await c.put(name(i), new Response(b)).catch(() => {});
+    }
+    parts.push(b); got += b.size; onProgress(got / total);
+  }
+  await c.put(where(), new Response(new Blob(parts, { type: 'application/wasm' }), { headers: { 'Content-Type': 'application/wasm' } })); have = true; for (let i = 0; i < all; i++) c.delete(name(i)).catch(() => {}); fetch(FULL + '.js').catch(() => {});
 }
 let getting = null, stopper = null; const hear = new Set(); export const isGetting = () => !!stopper;
 // true once the full engine is on this device and may be used
 export async function prepare(onProgress) {
   if (!strong()) return false; if (await haveFull()) return true; if (onProgress) hear.add(onProgress);
-  getting ??= (async () => { const t = Date.now(); stopper = new AbortController(); try { await getFull(p => hear.forEach(f => f(p)), stopper.signal); count('download', 'ok', Date.now() - t); return true; } catch (x) { count('download', x); return false; } finally { getting = stopper = null; hear.clear(); } })(); return (await getting) && strong();
+  getting ??= (async () => { const t = Date.now(); stopper = new AbortController(); try { for (let k = 0; ; k++) try { await getFull(p => hear.forEach(f => f(p)), stopper.signal); break; } catch (x) { if (k > 3 || whyOf(x) !== 'net') throw x; await new Promise(f => setTimeout(f, 2000 * 2 ** k)); } count('download', 'ok', Date.now() - t); return true; } catch (x) { count('download', x); return false; } finally { getting = stopper = null; hear.clear(); } })(); return (await getting) && strong();
 }
 export async function choose(full) { if (!full) { mem.set('ct.full', '0'); return stopper?.abort(); } if (isBroken()) { have = false; try { await (await caches.open(KEEP)).delete(where()); } catch { /* ignore */ } } mem.set('ct.fullBad', null); mem.set('ct.full', '1'); }
 
