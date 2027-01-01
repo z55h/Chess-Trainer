@@ -266,13 +266,15 @@ export async function lichessGames(user, { since = 0, speed = 'all', max = 100, 
 export const LEAST = 20, MOST = 9999, USUAL = 100;
 // how many of the latest games the choice of a mistake looks back on
 export const wide = db => db.wide || 400;
+// A game shorter than this many half-moves counts only when somebody made a mistake in it: a quick mate teaches a lot, a game someone walked away from teaches nothing and would only make the averages look better.
+export const SHORT = 10;
 // games of this player that are not in `have` yet. The first time (not `full`): the latest `first` games.
 export async function missing(p, { have, full, last = {} }, { first = 100, get = fetch } = {}) {
   const jobs = [], since = s => (full ? last[s] || 0 : 0);
   if (p.cc) jobs.push(chesscomGames(p.cc, { since: since('cc'), speed: p.speed, max: first, get })); if (p.li) jobs.push(lichessGames(p.li, { since: since('li'), speed: p.speed, max: first, get }));
   const r = await Promise.allSettled(jobs); if (r.every(x => x.status === 'rejected')) throw r[0].reason;
   const failed = r.filter(x => x.status === 'rejected').map(x => x.reason);
-  return { partial: failed.length > 0, failed, games: r.flatMap(x => x.value || []).sort((a, b) => b.t - a.t).slice(0, first).filter(g => g.moves.length >= 10 && !have.has(g.id)) };
+  return { partial: failed.length > 0, failed, games: r.flatMap(x => x.value || []).sort((a, b) => b.t - a.t).slice(0, first).filter(g => g.moves.length >= 2 && !have.has(g.id)) };
 }
 export const lastOf = games => { const o = {}; for (const g of games) { const s = g.id.slice(0, 2); o[s] = Math.max(o[s] || 0, g.t); } return o; };
 export function addGame(db, r) {
@@ -287,9 +289,10 @@ export const unpack = v => (Math.abs(v) > 9000 ? { cp: null, mate: Math.sign(v) 
 // scores every position, re-checks each suspected mistake deeper, then names it
 // foe: also count the opponent's mistakes, by the same rules, to compare with. mine: false does only that.
 // Three looks, so that time goes where it matters: a glance at every position, a better look where a move seems to cost something, and a deep one before calling it a mistake.
+// blank in the answer: a short game without a mistake on either side, which is not kept.
 // From the last move to the first: what the engine learns about a position is then still in its memory for the one before it, which makes the glance as good as a much longer look.
 export async function analyseGame(g, engine, { quick = 20000, deep = 100000, glance = Math.round(quick / 4), replies = Math.round(deep * .4), foe = false, mine = true, mark = Math.round(deep / 1000) } = {}) {
-  const fens = fensOf(g.moves), seen = {}, had = {}, errors = [], f = {}, traps = []; let safe = null, n = 0;
+  const fens = fensOf(g.moves), seen = {}, had = {}, errors = [], f = {}, traps = [], short = mine && g.moves.length < SHORT; foe ||= short; let safe = null, n = 0;
   const at = async (k, nodes) => { if (!((had[k] || 0) >= nodes)) { seen[k] = await engine.score(fens[k], nodes); had[k] = nodes; } return seen[k]; }, choice = k => legal(new Chess(fens[k], { skipValidation: true })).length > 1;
   const known = !mine && g.ev?.length === fens.length; for (let k = fens.length - 1; k >= 0; k--) if (known) { seen[k] = { ...unpack(g.ev[k]), pv: [] }; had[k] = 1; } else await at(k, glance);      // the opponent's side of a game that was analysed before: the glance is already there
   for (const side of [mine && g.me, foe && other(g.me)]) for (let k = side === 'w' ? 0 : 1; side && k < g.moves.length; k += 2) {
@@ -305,7 +308,7 @@ export async function analyseGame(g, engine, { quick = 20000, deep = 100000, gla
   }
   for (let tries = 0; traps.length && !safe && tries < 3; tries++) { const [k] = traps.splice(Math.floor(Math.random() * traps.length), 1), b = await at(k + 1, quick); if (quietTrap(fens[k + 1], b, g.me) && chance(b, g.me === 'w') > 25) safe = { fen: fens[k], mv: g.moves[k] }; }      // one quiet moment to practise on, looked at again before it is used
   const { moves, clock, init, inc, ...keep } = g, ev = []; let v = 20; for (let k = 0; k < fens.length; k++) { if (seen[k]) v = seen[k].over && seen[k].mate != null ? Math.sign(seen[k].mate) * 9999 : pack(seen[k]); ev.push(v); }
-  return { game: { ...keep, d: mark, ...(mine && { n }), m: moves.join(' '), ev, ...(foe && { f }) }, errors, safe: safe && { id: g.id + '-safe', g: g.id, t: g.t, ...safe } };
+  return { blank: short && !errors.length && !Object.keys(f).length, game: { ...keep, d: mark, ...(mine && { n }), m: moves.join(' '), ev, ...(foe && { f }) }, errors, safe: safe && { id: g.id + '-safe', g: g.id, t: g.t, ...safe } };
 }
 // the moves of one game we only have the result of
 export async function movesOf(p, g, get = fetch) {
