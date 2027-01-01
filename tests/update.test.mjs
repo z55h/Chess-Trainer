@@ -8,6 +8,9 @@ async function update(names, more = {}) {
 test('new games are analysed, sealed and handed over', { timeout: 60000 }, async () => {
   const { s, key, code, note, out } = await update(['good1']); assert.equal(code, 0, out); assert.match(note, /1 of 1 players updated, 3 games/); const [b] = s.run('SELECT data FROM boxes'); assert.equal((await unseal(key, un64(b.data))).length, 3); assert.equal(JSON.parse(s.run('SELECT state FROM autos')[0].state).full, true);
 });
+test('quick mates are handed over, and a game both walked away from is not', { timeout: 60000 }, async () => {
+  const { s, key, code, out } = await update(['short1']); assert.equal(code, 0, out); const [b] = s.run('SELECT data FROM boxes'), ids = (await unseal(key, un64(b.data))).map(r => r.game.id); assert.equal(ids.length, 5); assert.ok(!ids.includes('lishort2')); assert.equal(JSON.parse(s.run('SELECT state FROM autos')[0].state).full, true);
+});
 test('one bad player fails the run, and the others still get theirs', { timeout: 60000 }, async () => {
   const { code, note, out } = await update(['good1', 'down1', 'junk1', 'gone1']); assert.equal(code, 1); assert.match(note, /1 of 4 players updated/); assert.match(note, /\*\*Failed:\*\* getting games: http-503/); assert.match(note, /\*\*Failed:\*\* getting games: answer/); assert.match(note, /- Chess account not found/); assert.doesNotMatch(out + note, /good1|down1|junk1|gone1|hidden/);
 });
