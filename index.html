@@ -6,13 +6,13 @@
 <meta name="description" content="Find the one chess mistake that costs you the most, and train on it until it is gone.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.chess.com https://lichess.org https://*.workers.dev; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.chess.com https://lichess.org https://tablebase.lichess.ovh https://*.workers.dev; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#17508f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="One Mistake">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preload" href="fonts/ibm-plex-sans-arabic-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="fonts/alexandria-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="modulepreload" href="app.js"><link rel="modulepreload" href="core.js"><link rel="modulepreload" href="text.js"><link rel="modulepreload" href="store.js"><link rel="modulepreload" href="study.js"><link rel="modulepreload" href="live.js"><link rel="modulepreload" href="board.js"><link rel="modulepreload" href="account.js"><link rel="modulepreload" href="crypto.js"><link rel="modulepreload" href="health.js"><link rel="modulepreload" href="config.js"><link rel="modulepreload" href="vendor/chess.js"><link rel="modulepreload" href="vendor/pieces.js">
+<link rel="modulepreload" href="app.js"><link rel="modulepreload" href="core.js"><link rel="modulepreload" href="text.js"><link rel="modulepreload" href="store.js"><link rel="modulepreload" href="study.js"><link rel="modulepreload" href="live.js"><link rel="modulepreload" href="endgame.js"><link rel="modulepreload" href="play.js"><link rel="modulepreload" href="endings.js"><link rel="modulepreload" href="board.js"><link rel="modulepreload" href="account.js"><link rel="modulepreload" href="crypto.js"><link rel="modulepreload" href="health.js"><link rel="modulepreload" href="config.js"><link rel="modulepreload" href="vendor/chess.js"><link rel="modulepreload" href="vendor/pieces.js">
 <style>
 @font-face{font-display:swap;font-family:Alx;font-weight:700;src:url(fonts/alexandria-arabic-700-normal.woff2);unicode-range:U+0600-06FF,U+FB50-FEFF}
 @font-face{font-display:swap;font-family:Alx;font-weight:700;src:url(fonts/alexandria-latin-700-normal.woff2);unicode-range:U+0000-00FF,U+2000-206F}
@@ -37,11 +37,11 @@ bdi{unicode-bidi:isolate;direction:ltr}
 </style>
 </head>
 <body>
-<div id="top"><header id="bar" class="in" hidden><b id="whoName"></b><nav><button class="link" id="toHome" data-t="navHome">My mistake</button><button class="link" id="toGames" data-t="navGames">Analysis</button><button class="link" id="toOpen" data-t="navOpen">Openings</button><button class="link" id="toMe" data-t="navMe">Account</button></nav></header></div>
+<div id="top"><header id="bar" class="in" hidden><b id="whoName"></b><nav><button class="link" id="toHome" data-t="navHome">My mistake</button><button class="link" id="toGames" data-t="navGames">Analysis</button><button class="link" id="toOpen" data-t="navOpen">Openings</button><button class="link" id="toEnd" data-t="navEnd">Endgames</button><button class="link" id="toMe" data-t="navMe">Account</button></nav></header></div>
 <main id="start">
 <style>
 header{display:flex;justify-content:space-between;align-items:center;gap:12px;color:#fff;width:100%}#top{background:var(--blue)}
-header .link{color:#fff;font-size:16px;padding:8px 10px}header nav{display:flex}@media(max-width:620px){header.in{flex-wrap:wrap;gap:0;padding-top:8px}#whoName{width:100%;font-size:15px}header nav{width:100%;justify-content:space-between;margin-inline:-8px}header .link{padding:8px}}header .on{text-decoration:underline;text-underline-offset:7px;text-decoration-thickness:3px}
+header .link{color:#fff;font-size:16px;padding:8px 10px}header nav{display:flex}@media(max-width:620px){header.in{flex-wrap:wrap;gap:0;padding-top:8px}#whoName{width:100%;font-size:15px}header nav{width:100%;justify-content:space-between;margin-inline:-8px}header .link{padding:8px 4px;font-size:clamp(12.5px,3.7vw,16px);white-space:nowrap}}header .on{text-decoration:underline;text-underline-offset:7px;text-decoration-thickness:3px}
 #start .first{background:var(--blue);color:#fff}#start .site{display:flex;justify-content:space-between;align-items:center;padding-block:8px;gap:12px}#start .site b{font:700 20px Alx,sans-serif}#start .site .link{color:#fff;padding:8px 10px}
 #start .sec h2{margin-bottom:14px}.has{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:20px 40px;margin:0;padding:0;list-style:none}.has b{display:block;font-size:18px}.has span{color:var(--soft)}.foot{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:center;padding-block:14px 28px}
 #start .hero2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.85fr);gap:32px 64px;padding-block:28px 48px;align-items:center;width:100%}
@@ -179,6 +179,13 @@ textarea{width:100%;min-height:96px;font:16px/1.5 Plex,sans-serif;padding:12px 1
 <section class="sec tint"><div class="in"><h1 style="font-size:30px;margin-bottom:6px" data-t="oTitle">Your openings</h1><p data-t="oText">The ones that go worst for you come first, compared with your own average: fewer points, and more mistakes before move 15.</p><div class="pick" id="oPick" style="margin:0"></div></div></section>
 <section class="sec" style="padding-top:14px"><div class="in"><p id="oMsg" role="status"></p><div id="oList"></div></div></section>
 </main>
+<main id="endings" hidden>
+<style>
+#eList{list-style:none;margin:0;padding:0}#eList p{margin:0 0 4px;max-width:44em}.tag{font-size:15px;font-weight:600;color:var(--soft)}.tag.good,.tag.done{color:var(--ok)}.tag.weak{color:var(--red)}[data-next] .tag{color:var(--link)}#eNext h2{font-size:28px;margin:2px 0 6px}#eNext p{margin:0 0 8px;max-width:44em}#eWhy{color:var(--soft)}
+</style>
+<section class="sec tint"><div class="in"><h1 style="font-size:30px;margin-bottom:6px" id="eTitle"></h1><p id="eText"></p><div id="eNext"><span id="eLead" style="font-weight:600;color:var(--link)"></span><h2 id="eName"></h2><p id="eIdea"></p><p id="eWhy"></p><div class="act"><button id="eGo"></button></div></div><p id="eAll" hidden></p></div></section>
+<section class="sec"><div class="in"><p id="eGood" style="color:var(--ink)"></p><p id="eLeft"></p><h2 id="eListTitle"></h2><ol id="eList"></ol></div></section>
+</main>
 <main id="me" hidden>
 <style>
 #me h2{margin-top:0}#me .sec p{color:var(--ink)}#me .soft{color:var(--soft)!important;font-size:15px}#me .act{margin-top:14px}
@@ -215,7 +222,7 @@ textarea{width:100%;min-height:96px;font:16px/1.5 Plex,sans-serif;padding:12px 1
 </style>
 <div class="in">
   <div class="top"><button class="link" id="quit" data-t="quit">Finish</button><div class="dots" id="dots"></div></div>
-  <div class="play" id="play"><div><div id="board"></div></div><div class="ask" aria-live="polite"><h1 id="qT"></h1><p id="qP"></p><p class="meta" id="qM"></p><div class="act" id="act"></div></div></div>
+  <div class="play" id="play"><div><div id="board"></div></div><div class="ask" aria-live="polite"><h1 id="qT"></h1><p id="qP"></p><p class="meta" id="qM"></p><div class="act" id="act"></div><p id="qIdea" class="meta" hidden></p></div></div>
   <div id="done" hidden><b class="big" id="dN"></b><p style="margin:0 0 18px" data-t="firstTry">right on the first try</p><h1 id="dT"></h1><p id="dP"></p><div class="act" style="justify-content:center"><button id="again" data-t="again">Another 10</button><button class="alt" id="back" data-t="back">Home</button></div></div>
 </div>
 </main>

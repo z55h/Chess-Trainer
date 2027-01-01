@@ -6,6 +6,8 @@ import * as A from './account.js';
 import { T, dress, switchLang } from './text.js';
 import * as study from './study.js';
 import * as E from './live.js';
+import * as endgame from './endgame.js';
+import { playThrough } from './play.js';
 import { count, counting } from './health.js';
 const { answer, today } = store;
 
@@ -200,7 +202,7 @@ async function puzzle([id, fen, moves]) {
   ask(T.right, T.puzzleDone, '', 'good'); await next(T.next); return ok;
 }
 async function solve(x) {
-  if (x.puz) return puzzle(x.puz); if (x.safe) return reply(x.safe, true); const e = x.err;
+  if (x.puz) return puzzle(x.puz); if (x.safe) return reply(x.safe, true); if (x.end) return endgame.solve(x.end); const e = x.err;
   if (['capture', 'tactic', 'mate'].includes(e.kind) && e.reply.length) { const a = await reply(e), b = await better(e, T.nowBetter, T.nowBetterText); return a && b; }
   if (e.kind === 'missed') return better(e, e.why === 'mate' ? T.mateHere : T.winHere, T.yourGame);
   return better(e, T.whatBetter(mv(san(e.fen, e.mv))), T.fell(wm(e.p0), wm(e.p1)));
@@ -231,8 +233,8 @@ addEventListener('popstate', e => {
 function view(v) {
   if (v === 'games' && !db) return startPage(); trail(v);
   if (v === 'study' || v === 'train') hush(); if (v === 'study' && E.phone) free();
-  if (v !== 'study') study.leave(); for (const k of ['start', 'home', 'games', 'study', 'openings', 'me', 'train']) $(k).hidden = k !== v; $('bar').hidden = v === 'train' || v === 'start' || !db; $('sList').textContent = db ? T.sList : T.back; for (const [b, l] of [['toHome', 'home'], ['toGames', 'games study'], ['toOpen', 'openings'], ['toMe', 'me']]) $(b).className = 'link' + (l.split(' ').includes(v) ? ' on' : ''); scrollTo(0, 0);
-  if (v !== 'train') { session++; move = null; } if (v === 'home') home(); if (v === 'me') account(); if (v === 'games') gamesPage(); if (v === 'openings') openings(); if (!job && db && ['home', 'games', 'openings'].includes(v)) { clearTimeout(view.t); view.t = setTimeout(() => catchUp().catch(() => {}), 2500); }
+  if (v !== 'study') study.leave(); for (const k of ['start', 'home', 'games', 'study', 'openings', 'endings', 'me', 'train']) $(k).hidden = k !== v; $('bar').hidden = v === 'train' || v === 'start' || !db; $('sList').textContent = db ? T.sList : T.back; for (const [b, l] of [['toHome', 'home'], ['toGames', 'games study'], ['toOpen', 'openings'], ['toEnd', 'endings'], ['toMe', 'me']]) $(b).className = 'link' + (l.split(' ').includes(v) ? ' on' : ''); scrollTo(0, 0);
+  if (v !== 'train') { session++; move = null; } if (v === 'home') home(); if (v === 'me') account(); if (v === 'games') gamesPage(); if (v === 'openings') openings(); if (v === 'endings') endgame.page(); if (!job && db && ['home', 'games', 'openings', 'endings'].includes(v)) { clearTimeout(view.t); view.t = setTimeout(() => catchUp().catch(() => {}), 2500); }
 }
 
 // ---------- your games ----------
@@ -295,7 +297,7 @@ async function open(p, page = 'home', n = null) {
   }
   if (n || !db.full || db.want != null) scan(n); else { look().catch(() => {}); catchUp().catch(() => {}); }
 }
-const redraw = () => { if (!$('home').hidden) home(); if (!$('games').hidden) gamesPage(); if (!$('openings').hidden) openings(); if (!$('me').hidden) account(); };
+const redraw = () => { if (!$('home').hidden) home(); if (!$('games').hidden) gamesPage(); if (!$('openings').hidden) openings(); if (!$('endings').hidden) endgame.page(); if (!$('me').hidden) account(); };
 
 // ---------- my account ----------
 const REASON = e => (e.name === 'NotAllowedError' || e.name === 'AbortError' ? T.noKey : e.name === 'InvalidStateError' ? T.hasKey : e.status === 0 ? T.noServer : e.status === 404 ? T.noAccount : e.status === 429 ? T.tooMany : e.message === 'code' ? T.badCode : e.status === 503 ? T.noRoom : T.failed);
@@ -326,7 +328,7 @@ async function share(text, url, out, msg, secret) { if (!secret) try { if (navig
 $('form').onsubmit = e => { e.preventDefault(); check(); }; $('begin').onclick = async () => { if (!found) return; const p = found, n = amount; if (A.can && !A.signedIn()) { $('begin').disabled = true; tell(T.moment); try { const code = await A.register(p.name); count('account'); tell(''); await showCode(code); } catch (e) { count('account', e); return tell(REASON(e)); } finally { $('begin').disabled = false; } } open(p, 'home', n); }; $('guest').onclick = () => found && open(found, 'home', amount); $('nOpen').onclick = () => { const show = $('nBox').hidden; if (show) amount = USUAL; countBox(show); };
 $('useLight').onclick = () => E.choose(false); $('nGo').onclick = () => { const n = amount; countBox(false); show(null); job = 0; home(); scan(n); }; $('nEnd').onclick = () => { show(null); home(); scrollTo(0, 0); };
 $('saved').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.del) { const id = b.dataset.del; if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = T.delSure; setTimeout(() => { if (b.isConnected) { b.classList.remove('sure'); b.textContent = T.del; } }, 5000); return; } store.progress.saved[id] = { gone: 1 }; store.saveProgress(); if (once?.id === id) show(null); return home(); } if (job) return; show(b.dataset.id); home(); scrollTo(0, 0); }; $('redo').onclick = () => startPage();
-$('change').onclick = () => startPage(); $('types').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.q !== me.speed) open({ name: me.name, ...(me.cc && { cc: me.cc }), ...(me.li && { li: me.li }), speed: b.dataset.q }); }; $('toMe').onclick = () => view('me'); $('toHome').onclick = () => view('home'); $('toGames').onclick = () => view('games'); $('toOpen').onclick = () => view('openings');
+$('change').onclick = () => startPage(); $('types').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.q !== me.speed) open({ name: me.name, ...(me.cc && { cc: me.cc }), ...(me.li && { li: me.li }), speed: b.dataset.q }); }; $('toMe').onclick = () => view('me'); $('toHome').onclick = () => view('home'); $('toGames').onclick = () => view('games'); $('toOpen').onclick = () => view('openings'); $('toEnd').onclick = () => view('endings');
 $('gPick').onclick = e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.k; shown = 30; gamesPage(); } }; $('gMore').onclick = () => { shown += 50; gamesPage(); }; $('gList').onclick = e => { const b = e.target.closest('[data-g]'); if (b) study.openGame(db.games.find(g => g.id === b.dataset.g)); };
 const paste = (box, msg) => () => { const ok = study.openText($(box).value); if ($(box).value.trim()) count('paste', ok ? 'ok' : 'unreadable'); $(msg).textContent = ok ? '' : T.gBad; }; $('gGo').onclick = paste('gPaste', 'gMsg'); $('aGo').onclick = paste('aPaste', 'aMsg'); $('aEmpty').onclick = () => study.openEmpty(); $('gEmpty').onclick = () => study.openEmpty();
 $('oPick').onclick = e => { const b = e.target.closest('button'); if (b) { side = b.dataset.k; openings(); } }; $('oList').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.g) return study.openGame(db.games.find(g => g.id === b.dataset.g)); train(null, due(openings.of[b.dataset.fam], x => x.id).slice(0, 10).map(x => ({ id: x.id, err: x })), 'openings'); };
@@ -350,6 +352,8 @@ for (const b of document.querySelectorAll('[data-lang]')) { b.textContent = T.ot
 if (store.sourceLink) for (const k of ['source', 'source2']) { $(k).href = store.sourceLink; $(k).hidden = false; }
 { const b = new Board($('startBoard'), () => {}); b.show(new Chess('rnbqkb1r/pppp1ppp/5n2/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3'), { instant: true }); b.arrows([['d1h5', 'you'], ['f6h5', 'opp']]); }
 study.setup({ at, legal, san, after, mv, when, score, reason, pause, view, me: () => me, save: () => store.saveDb(me, db), speed: q => SPEED[q] || '', errors: id => db.errors.filter(e => e.g === id), train: e => train(null, [{ id: e.id, err: e }], 'study') });
+const stage = () => { const my = session; return { board, ask, played, wrong, pause, at, after, san, legal, mv, T, stay: () => stay(my) }; };
+endgame.setup({ db: () => db, cards: () => store.progress.cards, train: items => train(null, items, 'endings'), playThrough: o => playThrough(stage(), o), score: fen => score(fen, 400000), ask, next, at, after, san, mv, when });
 (async () => {
   fetch('data/puzzles.json').then(r => r.json()).then(x => { puzzles = x; }).catch(() => {});
   const p = store.active(); if (p) await open({ ...p }); else { startPage(); if (A.signedIn()) entered(); } count('load', 'ok', performance.now());
