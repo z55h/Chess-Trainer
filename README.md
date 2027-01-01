@@ -5,7 +5,7 @@ A chess trainer that works on one mistake at a time. Enter your Chess.com or Lic
 - **Private:** each player's results are shown only to them. There is no ranking and no public page.
 - **Deep analysis:** open any of your games, or paste a PGN or a FEN. full-size Stockfish 19 keeps going deeper for as long as you stay on a position, on several cores. It is one 94 MB download per device and is used everywhere on the site. Nothing waits for it: a light build works from the first second, and the full one takes over when it is there. Devices that cannot run it keep the light one. Common positions also show the much deeper analysis Lichess shares.
 - **Why a move is wrong:** every mistake is explained from the position itself, both in training and in analysis.
-- **Openings:** your results and early mistakes in each opening you play, with a drill for each.
+- **Openings:** learn one by playing it through on the board. 14 popular openings are explained move by move, with both sides' plans and the usual traps, and every named line on Lichess can be played too. First each move is shown, then you play it from memory, and lines come back for another try. No username needed. With one, you also see your results and early mistakes in each opening you play.
 - **You and your opponents:** the same mistakes are counted for the people you played, so you can see what sets you apart at your own level.
 - **Every time control:** all types together by default, or only bullet, blitz, rapid, classical or daily. Switch in Account.
 - **As many games as you like:** the first screen and the main page let you analyse the last 50, 100, any number, or every game in the account. It is a one-time choice that changes no setting, and each result is kept under "Saved results".
@@ -44,12 +44,14 @@ There is no build step and nothing to install. To try it on your computer, run `
 | `core.js` | Gets games, finds mistakes, names them, picks which one to work on, and explains wrong moves |
 | `app.js`, `index.html` | The pages and the training |
 | `study.js`, `live.js` | The analysis page and the engine that keeps going deeper |
+| `play.js` | Plays someone through a pattern on the board, move by move |
+| `openings.js`, `data/guides.json` | What there is to learn about openings. After changing the guides, check them with `scripts/guides.mjs` |
 | `text.js` | Every word on the site, in English and Arabic |
 | `store.js`, `account.js`, `crypto.js` | What is kept on the device and in the account, passkeys, and encryption |
 | `health.js` | Counts failures and how long things take |
 | `server/worker.js` | The accounts server |
 | `scripts/update.mjs` | The 12-hour update that runs on GitHub, much deeper than a phone |
-| `scripts/openings.mjs` | Builds `data/openings.json` |
+| `scripts/openings.mjs` | Builds `data/openings.json` and `data/lines.json` |
 
 ## Licence
 
@@ -63,7 +65,7 @@ It includes work by others, each under its own licence:
 | `vendor/chess.js` | [chess.js](https://github.com/jhlywa/chess.js) | BSD 2-Clause |
 | `vendor/pieces.js` | Piece drawings by Colin M.L. Burnett | GPL v2+ |
 | `data/puzzles.json` | The [Lichess puzzle database](https://database.lichess.org/) | CC0 |
-| `data/openings.json` | [Opening names](https://github.com/lichess-org/chess-openings) collected by Lichess | CC0 |
+| `data/openings.json`, `data/lines.json` | [Opening names and lines](https://github.com/lichess-org/chess-openings) collected by Lichess | CC0 |
 | `fonts/` | Alexandria and IBM Plex Sans Arabic | SIL OFL 1.1 |
 
 This project is not affiliated with Chess.com or Lichess.
