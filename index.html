@@ -6,13 +6,13 @@
 <meta name="description" content="Find the one chess mistake that costs you the most, and train on it until it is gone.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.chess.com https://lichess.org https://*.workers.dev; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.chess.com https://lichess.org https://tablebase.lichess.ovh https://*.workers.dev; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#17508f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="One Mistake">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preload" href="fonts/ibm-plex-sans-arabic-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="fonts/alexandria-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="modulepreload" href="app.js"><link rel="modulepreload" href="core.js"><link rel="modulepreload" href="text.js"><link rel="modulepreload" href="store.js"><link rel="modulepreload" href="study.js"><link rel="modulepreload" href="live.js"><link rel="modulepreload" href="board.js"><link rel="modulepreload" href="account.js"><link rel="modulepreload" href="crypto.js"><link rel="modulepreload" href="health.js"><link rel="modulepreload" href="config.js"><link rel="modulepreload" href="play.js"><link rel="modulepreload" href="openings.js"><link rel="modulepreload" href="vendor/chess.js"><link rel="modulepreload" href="vendor/pieces.js">
+<link rel="modulepreload" href="app.js"><link rel="modulepreload" href="core.js"><link rel="modulepreload" href="text.js"><link rel="modulepreload" href="store.js"><link rel="modulepreload" href="study.js"><link rel="modulepreload" href="live.js"><link rel="modulepreload" href="board.js"><link rel="modulepreload" href="account.js"><link rel="modulepreload" href="crypto.js"><link rel="modulepreload" href="health.js"><link rel="modulepreload" href="config.js"><link rel="modulepreload" href="play.js"><link rel="modulepreload" href="openings.js"><link rel="modulepreload" href="endgame.js"><link rel="modulepreload" href="endings.js"><link rel="modulepreload" href="vendor/chess.js"><link rel="modulepreload" href="vendor/pieces.js">
 <style>
 @font-face{font-display:swap;font-family:Alx;font-weight:700;src:url(fonts/alexandria-arabic-700-normal.woff2);unicode-range:U+0600-06FF,U+FB50-FEFF}
 @font-face{font-display:swap;font-family:Alx;font-weight:700;src:url(fonts/alexandria-latin-700-normal.woff2);unicode-range:U+0000-00FF,U+2000-206F}
@@ -37,11 +37,11 @@ bdi{unicode-bidi:isolate;direction:ltr}
 </style>
 </head>
 <body>
-<div id="top"><header id="bar" class="in" hidden><b id="whoName"></b><nav><button class="link" id="toHome" data-t="navHome">My mistake</button><button class="link" id="toGames" data-t="navGames">Analysis</button><button class="link" id="toOpen" data-t="navOpen">Openings</button><button class="link" id="toMe" data-t="navMe">Account</button></nav></header></div>
+<div id="top"><header id="bar" class="in" hidden><b id="whoName"></b><nav><button class="link" id="toHome" data-t="navHome">My mistake</button><button class="link" id="toGames" data-t="navGames">Analysis</button><button class="link" id="toOpen" data-t="navOpen">Openings</button><button class="link" id="toEnd" data-t="navEnd">Endgames</button><button class="link" id="toMe" data-t="navMe">Account</button></nav></header></div>
 <main id="start">
 <style>
 header{display:flex;justify-content:space-between;align-items:center;gap:12px;color:#fff;width:100%}#top{background:var(--blue)}
-header .link{color:#fff;font-size:16px;padding:8px 10px}header nav{display:flex}@media(max-width:620px){header.in{flex-wrap:wrap;gap:0;padding-top:8px}#whoName{width:100%;font-size:15px}header nav{width:100%;justify-content:space-between;margin-inline:-8px}header .link{padding:8px}}header .on{text-decoration:underline;text-underline-offset:7px;text-decoration-thickness:3px}
+header .link{color:#fff;font-size:16px;padding:8px 10px}header nav{display:flex}@media(max-width:620px){header.in{flex-wrap:wrap;gap:0;padding-top:8px}#whoName{width:100%;font-size:15px}header nav{width:100%;justify-content:space-between;margin-inline:-8px}header .link{padding:8px 4px;font-size:clamp(12.5px,3.7vw,16px);white-space:nowrap}}header .on{text-decoration:underline;text-underline-offset:7px;text-decoration-thickness:3px}
 #start .first{background:var(--blue);color:#fff}#start .site{display:flex;justify-content:space-between;align-items:center;padding-block:8px;gap:12px}#start .site b{font:700 20px Alx,sans-serif}#start .site .link{color:#fff;padding:8px 10px}
 #start .sec h2{margin-bottom:14px}.has{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:20px 40px;margin:0;padding:0;list-style:none}.has b{display:block;font-size:18px}.has span{color:var(--soft)}.foot{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:center;padding-block:14px 28px}
 #start .hero2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.85fr);gap:32px 64px;padding-block:28px 48px;align-items:center;width:100%}
@@ -74,6 +74,7 @@ form .go button,.pickSpeed button,#known button{background:#fff;color:#103a68}
 </div></div>
 <section class="sec tint"><div class="in"><h2 data-t="aTitle">Analyse any game</h2><p data-t="aText">No username needed. Paste a game as PGN or a position as FEN, or play the moves from the start position.</p><textarea id="aPaste" data-place="gPaste" spellcheck="false"></textarea><div class="act"><button id="aGo" data-t="gGo">Analyse</button><button class="alt" id="aEmpty" data-t="gEmpty">Start position</button></div><p id="aMsg" role="status" style="margin:10px 0 0"></p></div></section>
 <section class="sec"><div class="in"><h2 data-t="lTitle">Learn an opening</h2><p data-t="lStart">Pick an opening and play it through on the board. Every move is explained, and no username is needed.</p><div class="act" style="margin-top:0"><button id="aLearn" data-t="lOpen">See the openings</button></div></div></section>
+<section class="sec tint"><div class="in"><h2 id="aEndT"></h2><p id="aEndP"></p><div class="act" style="margin-top:0"><button id="aEnd"></button></div></div></section>
 <section class="sec tint"><div class="in"><h2 data-t="hasTitle">How it helps</h2><ul class="has"><li><b data-t="has1">Finds your biggest mistake</b><span data-t="has1t">It goes through your games and shows the one habit that costs you the most, next to how your opponents do.</span></li><li><b data-t="has2">Trains you on it</b><span data-t="has2t">You solve positions from your own games, and it tells you why a move is wrong before it shows the answer.</span></li><li><b data-t="has3">Analyses any game</b><span data-t="has3t">Open your games, or paste a PGN or a position, and let Stockfish go as deep as you like.</span></li><li><b data-t="has4">Keeps it yours</b><span data-t="has4t">Your results are locked on your device before they are saved. There is no ranking and no public page.</span></li></ul></div></section>
 <footer class="in foot"><span data-t="footText" style="color:var(--soft)">Free and open source.</span><a class="link" id="source2" target="_blank" rel="noopener" data-t="source" hidden>Source code on GitHub</a></footer>
 </main>
@@ -182,6 +183,13 @@ textarea{width:100%;min-height:96px;font:16px/1.5 Plex,sans-serif;padding:12px 1
 <section class="sec tint"><div class="in"><h1 style="font-size:30px;margin-bottom:6px" data-t="oTitle">Openings</h1><p id="oText"></p><div class="pick" id="oTab"></div><div class="pick" id="oPick" style="margin:0"></div><button class="link" id="oBack" data-t="back" hidden>Home</button></div></section>
 <section class="sec" style="padding-top:14px"><div class="in"><p id="oMsg" role="status"></p><div id="oList"></div>
 <div id="oLearn"><div class="act" id="lDueBox" style="margin:0 0 14px"><button id="lDue"></button></div><h2 data-t="lGuides">Explained move by move</h2><div id="lList"></div><h2 data-t="lAll" style="margin-top:36px">Every opening on Lichess</h2><p data-t="lAllText" style="margin:0 0 14px;color:var(--soft);max-width:44em"></p><input id="lFind" type="search" autocomplete="off" spellcheck="false" data-place="lFind"><div id="lRest"></div><div class="act"><button class="alt" id="lMore" data-t="gMore">Show more</button></div></div></div></section>
+</main>
+<main id="endings" hidden>
+<style>
+#eList{list-style:none;margin:0;padding:0}#eList p{margin:0 0 4px;max-width:44em}.tag{font-size:15px;font-weight:600;color:var(--soft)}.tag.good,.tag.done{color:var(--ok)}.tag.weak{color:var(--red)}[data-next] .tag{color:var(--link)}#eNext h2{font-size:28px;margin:2px 0 6px}#eNext p{margin:0 0 8px;max-width:44em}#eWhy{color:var(--soft)}
+</style>
+<section class="sec tint"><div class="in"><h1 style="font-size:30px;margin-bottom:6px" id="eTitle"></h1><p id="eText"></p><div id="eNext"><span id="eLead" style="font-weight:600;color:var(--link)"></span><h2 id="eName"></h2><p id="eIdea"></p><p id="eWhy"></p><div class="act"><button id="eGo"></button></div></div><p id="eAll" hidden></p><button class="link" id="eBack" data-t="back" hidden>Home</button></div></section>
+<section class="sec"><div class="in"><p id="eGood" style="color:var(--ink)"></p><p id="eLeft"></p><h2 id="eListTitle"></h2><ol id="eList"></ol></div></section>
 </main>
 <main id="me" hidden>
 <style>
