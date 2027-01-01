@@ -42,6 +42,8 @@ jobs:
           mkdir _site
           cp -r *.html *.js *.webmanifest *.png data engine fonts vendor _site/
           cp full/* _site/engine/
+          split -b 8388608 -d -a 2 full/stockfish-19.wasm _site/engine/stockfish-19.part      # the parts live.js downloads and keeps one by one
+          [ "$(ls _site/engine/stockfish-19.part* | wc -l)" = 12 ] && cat _site/engine/stockfish-19.part* | cmp - full/stockfish-19.wasm
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
