@@ -15,7 +15,7 @@ A chess trainer that works on one mistake at a time. Enter your Chess.com or Lic
 - **Locked before it is saved:** results are encrypted on your device (AES-256-GCM). The key comes with your passkey, and a recovery code is the spare. The server keeps boxes it cannot open.
 - **Update every 12 hours** (01:00 and 13:00 UTC, which is 4:00 and 16:00 in Riyadh): on for accounts, and you can turn it off. "Update now" in Account starts one right away. GitHub analyses your new games and seals the result for you (ECDH P-256, then AES-256-GCM). For this the server does know your chess username.
 - **Failures are counted:** when a site with accounts fails at something, or takes long, it tells the server what and how long, as a plain count. No name, game or result is part of it, and your internet address is only used, scrambled, to limit how often a device may report. Counts are kept for 90 days. The 12-hour update shows them for the last 7 days on its page under Actions, and turns red when it fails itself.
-- **How mistakes are sorted:** all the rules are in `core.js`, and the same file runs on the server and on devices.
+- **How mistakes are sorted:** all the rules are in `core.js`, and the same file runs on the server and on devices. A name rests on what is sure within two moves of the mistake, not on the end of the engine's line, so a phone and the deep update nearly always give the same one.
 
 ## Run your own copy
 
@@ -53,6 +53,7 @@ There is no build step and nothing to install. To try it on your computer, run `
 | `health.js` | Counts failures and how long things take |
 | `server/worker.js` | The accounts server |
 | `scripts/update.mjs` | The 12-hour update that runs on GitHub, much deeper than a phone |
+| `scripts/names.mjs` | Measures how reliable the names of mistakes are: the same games twice, then much deeper. Run it before and after changing the rules |
 | `scripts/openings.mjs` | Builds `data/openings.json` and `data/lines.json` |
 | `scripts/endgames.mjs` | Builds `data/endgames.json`, and checks the basic endgames with the Lichess tablebase |
 

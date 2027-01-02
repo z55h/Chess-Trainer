@@ -26,9 +26,10 @@ let one = null; const local = () => (one ??= E.single().catch(e => { one = null;
 // ---------- home: one player's mistake ----------
 // once: a saved result, which is one stretch of games looked at by itself. Every analysis of a chosen number of games is kept as one.
 let once = null; const within = s => db.games.filter(g => g.t >= s.from && g.t <= s.to), cur = () => (once ? { ...db, games: within(once), start: undefined, full: true, wide: Infinity } : db), show = id => { once = id && store.progress.saved[id] ? { id, ...store.progress.saved[id] } : null; store.setView(once && id); };
+const topOf = (games, d = db) => plan({ ...d, games, start: undefined, full: true, wide: Infinity }).focus;
 function keep(n) {                                                // n: how many were asked for, Infinity for all
   const l = n === Infinity ? db.games : db.games.slice(-n), S = store.progress.saved, s = { n: n === Infinity ? 0 : n, from: l[0].t, to: l.at(-1).t, count: l.length, at: Date.now() }, same = Object.keys(S).find(k => !S[k].gone && S[k].from === s.from && S[k].to === s.to && !S[k].n === !s.n), id = same || String(s.at);
-  S[id] = s; const f = plan({ ...db, games: l, start: undefined, full: true, wide: Infinity }).focus; if (f) s.kind = f.kind; store.saveProgress(); return id;
+  S[id] = s; const f = topOf(l); if (f) s.kind = f.kind; store.saveProgress(); return id;
 }
 function savedList() {
   const S = store.progress.saved, l = Object.keys(S).filter(k => !S[k].gone).sort((a, b) => S[b].at - S[a].at); $('savedSec').hidden = !l.length;
@@ -100,11 +101,14 @@ async function scan(n) {
 let quiet = null; const tried = new WeakSet(), hush = () => { const q = quiet; quiet = null; q?.pool.forEach(e => e.quit()); };
 async function catchUp() {
   const away = () => !$('study').hidden || !$('train').hidden; if (quiet || job || !db || away()) return; const p = me, d = db, q = quiet = { pool: [] }, ok = () => quiet === q && me === p && db === d && !job;
+  let moved = false; const told = () => { if (moved && ok()) say(T.renamed); };
   try {
+    const was = plan(cur()).focus?.kind, renamed = await store.renew(d, ok);
+    if (renamed) { for (const s of Object.values(store.progress.saved)) if (!s.gone && me === p) s.kind = topOf(within(s), d)?.kind || s.kind; await store.saveDb(p, d); if (me === p) { store.saveProgress(); moved = was && plan(cur()).focus?.kind !== was; if (!$('home').hidden) home(); } } if (!ok()) return;
     if (d.games.some(g => !g.m) && !tried.has(d)) { tried.add(d); const l = (await missing(p, { have: new Set(), full: false }, { first: Math.max(100, d.games.length) })).games, by = new Map(l.map(g => [g.id, g.moves.join(' ')])); for (const g of d.games) if (!g.m && by.has(g.id)) g.m = by.get(g.id); await store.saveDb(p, d); if (me === p && !$('openings').hidden) openings(); }
-    const todo = d.games.slice(-100).filter(g => g.m && !g.f).reverse(), total = todo.length; let done = 0; if (!total || !ok()) return;
+    const todo = d.games.slice(-100).filter(g => g.m && !g.f).reverse(), total = todo.length; let done = 0; if (!total || !ok()) return told();
     const team = await E.team(true); if (!ok()) return team.forEach(e => e.quit()); q.pool = team;
-    await Promise.all(team.map(async e => { while (todo.length && ok()) { const g = todo.shift(), r = await analyseGame({ ...g, moves: g.m.split(' ') }, e, { quick: 20000, deep: 100000, mine: false, foe: true }); if (!ok()) return; g.f = r.game.f; if (!g.ev) g.ev = r.game.ev; done++; if (!job && db.games.length >= ENOUGH) say(T.vFill(done, total)); if (done % 10 === 0 || done === total) { await store.saveDb(p, d); if (!$('home').hidden) home(); if (done < total) say(T.vFill(done, total)); } } }));
+    await Promise.all(team.map(async e => { while (todo.length && ok()) { const g = todo.shift(), r = await analyseGame({ ...g, moves: g.m.split(' ') }, e, { quick: 20000, deep: 100000, mine: false, foe: true }); if (!ok()) return; g.f = r.game.f; if (!g.ev) g.ev = r.game.ev; done++; if (!job && db.games.length >= ENOUGH) say(T.vFill(done, total)); if (done % 10 === 0 || done === total) { await store.saveDb(p, d); if (!$('home').hidden) home(); if (done < total) say(T.vFill(done, total)); } } })); told();
   } finally { q.pool.forEach(e => e.quit()); if (quiet === q) quiet = null; }
 }
 
