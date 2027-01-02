@@ -15,6 +15,8 @@ const legal = c => c._moves({ legal: true });
 const uciOf = m => sq(m.from) + sq(m.to) + (m.promotion || '');
 export const find = (c, uci) => legal(c).find(m => uciOf(m) === uci);
 const isCap = m => !!m.captured;
+// only the captures (and, when asked, new queens). The same moves as in legal(), without trying out all the others
+const takes = (c, queens) => { const me = c._turn; return c._moves({ legal: false }).filter(m => { if (!m.captured && !(queens && m.promotion === 'q')) return false; c._makeMove(m); const ok = !c._isKingAttacked(me); c._undoMove(); return ok; }); };
 
 // winning chance (0-100) for one side, from an engine score given for White
 export function chance(score, white) {
@@ -35,7 +37,7 @@ export function exchange(c, m) {
   const got = (m.captured ? VALUE[m.captured] : 0) + (m.promotion ? VALUE[m.promotion] - 1 : 0);
   c._makeMove(m);
   let back = 0, best = null;
-  for (const r of legal(c)) if (r.to === m.to && r.captured && (!best || (VALUE[r.piece] || 100) < (VALUE[best.piece] || 100))) best = r;
+  for (const r of takes(c)) if (r.to === m.to && (!best || (VALUE[r.piece] || 100) < (VALUE[best.piece] || 100))) best = r;
   if (best) back = Math.max(0, exchange(c, best));
   c._undoMove();
   return got - back;
@@ -45,15 +47,16 @@ function settle(c, al, be, depth) {
   const me = c._turn, still = material(c, me);
   if (!depth) return still;
   const check = c.isCheck();
-  let list = legal(c);
+  let list;
   if (check) {
+    list = legal(c);
     if (!list.length) return -99;
     if (list.length > 12 || depth < 3) list = list.filter(isCap);
     if (!list.length) return still;
   } else {
     if (still >= be) return still;
     al = Math.max(al, still);
-    list = list.filter(m => (m.captured ? exchange(c, m) >= 0 : m.promotion === 'q'));
+    list = takes(c, true).filter(m => !m.captured || exchange(c, m) >= 0);
   }
   let best = check ? -99 : still;
   list.sort((a, b) => (b.captured ? VALUE[b.captured] : 9) - (a.captured ? VALUE[a.captured] : 9));
@@ -112,34 +115,50 @@ function motif(c, m, victim) {
 }
 function passTurn(fen) { const f = fen.split(' '); f[1] = other(f[1]); f[3] = '-'; return f.join(' '); }
 
-// before / after: { cp, mate, pv } seen from White, for the position before and after the move
+// What the side to move surely wins in material by playing the first move of this line, whatever the other side answers: at once, and, with `far`, at the latest with its second move.
+// Every answer is tried on the board here. The rest of an engine's line is only one of many ways to go on, and it changes from one look to the next, so nothing may hang on it.
+function surely(fen, line, far) {
+  const c = new Chess(fen, { skipValidation: true }), me = c._turn, start = material(c, me); let most = 0;
+  for (let k = 0; k <= (far ? 2 : 0); k++) {
+    const m = line[k] && find(c, line[k]); if (!m) break; c._makeMove(m); if (k % 2) continue;
+    const key = a => (a.captured ? 10 + VALUE[a.captured] - (VALUE[a.piece] || 10) / 10 : a.to === m.to || a.promotion ? 5 : VALUE[a.piece] >= 3 ? 1 : 0), all = legal(c).sort((a, b) => key(b) - key(a));      // the likely ways out first
+    let worst = all.length ? 200 : c.isCheck() ? start + 99 : start;
+    for (const a of all) { c._makeMove(a); worst = Math.min(worst, settle(c, start + most, worst, 6)); c._undoMove(); if (worst <= start + most) break; }
+    most = Math.max(most, worst - start);
+  }
+  return most;
+}
+export const NAMES = 2;               // goes up when the rules below change, so that games named by older rules get their names again. See rename()
+// before / after: { mate, pv } seen from White, for the position before and after the move. Only the first three moves of each pv count, and those are saved with every mistake.
+// A lost pawn or piece counts when it falls by their second move. A win counts when it was there by your second move for a piece, and at once for a pawn.
 export function classify(fen, uci, before, after, ply) {
-  const c = new Chess(fen, { skipValidation: true }), me = c._turn, w = me === 'w', mv = find(c, uci), base = mv.captured ? VALUE[mv.captured] : 0;
-  const promo = mv.promotion ? VALUE[mv.promotion] - 1 : 0;
-  const sign = m => (m == null ? null : w ? m : -m), m0 = sign(before.mate), m1 = sign(after.mate), check = c.isCheck();
-  c._makeMove(mv); const next = c.fen(); const reply = after.pv[0] ? find(c, after.pv[0]) : null;
-  const net = base + promo + swing(next, after.pv, me), gain = swing(fen, before.pv, me);
-  let heavy = 0; const start = new Chess(fen, { skipValidation: true });
-  for (let i = 0; i < 120; i++) if (!(i & 0x88) && start._board[i] && !'pk'.includes(start._board[i].type)) heavy += VALUE[start._board[i].type];
+  const start = new Chess(fen, { skipValidation: true }), c = new Chess(fen, { skipValidation: true }), me = c._turn, w = me === 'w', mv = find(c, uci), check = c.isCheck();
+  const sign = m => (m == null ? null : w ? m : -m), m0 = sign(before.mate), m1 = sign(after.mate);
+  let heavy = 0; for (let i = 0; i < 120; i++) if (!(i & 0x88) && start._board[i] && !'pk'.includes(start._board[i].type)) heavy += VALUE[start._board[i].type];
   const phase = heavy <= 20 ? 'endgame' : ply < 20 ? 'opening' : 'middle';
   const out = (kind, why = '') => ({ kind, why, phase });
   if (m1 != null && m1 < 0 && !(m0 != null && m0 < 0)) return out('mate', String(-m1));
   if (m0 != null && m0 > 0 && m0 <= 5 && !(m1 != null && m1 > 0)) return out('missed', 'mate');
-  if (net <= -2 && gain - net >= 1.5) {
-    if (reply && reply.captured && exchange(c, reply) >= 2) {
+  c._makeMove(mv); const next = c.fen(), reply = after.pv[0] ? find(c, after.pv[0]) : null, got = (mv.captured ? VALUE[mv.captured] : 0) + (mv.promotion ? VALUE[mv.promotion] - 1 : 0);
+  const net = got - surely(next, after.pv, true), gain = surely(fen, before.pv, true);
+  if (net <= -2 && gain - net >= 2) {
+    if (reply.captured && exchange(c, reply) >= 2) {
       if (reply.to === mv.to) return out('capture', 'moved_into');
       let old = false;
       if (!check) { const p = new Chess(passTurn(fen), { skipValidation: true }); old = legal(p).some(m => m.to === reply.to && m.captured && exchange(p, m) >= 2); }
       return out('capture', old ? 'ignored' : 'unguarded');
     }
-    const why = reply ? motif(c, reply, me).why : '';
-    return why === 'exchange' ? out('capture', 'exchange') : out('tactic', why);
+    const why = motif(c, reply, me).why;
+    return why === 'exchange' || (reply.captured && got - surely(next, after.pv, false) <= -2) ? out('capture', 'exchange') : out('tactic', why);
   }
   if (gain - net >= 2) { const b = find(start, before.pv[0]); return out('missed', b && b.captured && exchange(start, b) >= 2 ? 'free' : 'tactic'); }
-  if (gain - net >= 1) return out('pawn');
+  if (surely(fen, before.pv, false) - net >= 1) return out('pawn');
   if (ply < 20) return out('opening');
   return out(heavy <= 20 ? 'endgame' : 'plan');
 }
+// The name of a saved mistake by the rules of today. What was saved with it is all it takes: no engine, and the same answer as a new analysis would give for these lines.
+// A name that came from a mate stays: only the engine's score can tell that, and it is not kept.
+export const rename = e => (e.kind === 'mate' || (e.kind === 'missed' && e.why === 'mate') ? { kind: e.kind, why: e.why, phase: e.phase } : classify(e.fen, e.mv, { mate: null, pv: e.best }, { mate: null, pv: e.reply }, e.ply));
 
 // Why a move is wrong, from the engine's answer to it. Says nothing about what the right move was.
 // best: the line that should have been played. after: { mate, pv } seen from White once the move is on the board.
@@ -308,7 +327,7 @@ export async function analyseGame(g, engine, { quick = 20000, deep = 100000, gla
   }
   for (let tries = 0; traps.length && !safe && tries < 3; tries++) { const [k] = traps.splice(Math.floor(Math.random() * traps.length), 1), b = await at(k + 1, quick); if (quietTrap(fens[k + 1], b, g.me) && chance(b, g.me === 'w') > 25) safe = { fen: fens[k], mv: g.moves[k] }; }      // one quiet moment to practise on, looked at again before it is used
   const { moves, clock, init, inc, ...keep } = g, ev = []; let v = 20; for (let k = 0; k < fens.length; k++) { if (seen[k]) v = seen[k].over && seen[k].mate != null ? Math.sign(seen[k].mate) * 9999 : pack(seen[k]); ev.push(v); }
-  return { blank: short && !errors.length && !Object.keys(f).length, game: { ...keep, d: mark, ...(mine && { n }), m: moves.join(' '), ev, ...(foe && { f }) }, errors, safe: safe && { id: g.id + '-safe', g: g.id, t: g.t, ...safe } };
+  return { blank: short && !errors.length && !Object.keys(f).length, game: { ...keep, d: mark, v: NAMES, ...(mine && { n }), m: moves.join(' '), ev, ...(foe && { f }) }, errors, safe: safe && { id: g.id + '-safe', g: g.id, t: g.t, ...safe } };
 }
 // the moves of one game we only have the result of
 export async function movesOf(p, g, get = fetch) {
