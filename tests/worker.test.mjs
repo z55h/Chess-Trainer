@@ -1,4 +1,4 @@
-import test from 'node:test'; import assert from 'node:assert/strict'; import { webcrypto as W, createHash, sign, generateKeyPairSync, randomBytes } from 'node:crypto'; import { server, pass, jwks, ORIGIN, b64, text } from './server.mjs';
+import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import { webcrypto as W, createHash, sign, generateKeyPairSync, randomBytes } from 'node:crypto'; import { server, pass, jwks, ORIGIN, b64, text } from './server.mjs';
 const real = fetch; let github = () => new Response(null, { status: 204 }), asked = []; globalThis.fetch = async (u, o) => (String(u).includes('jwks') ? Response.json(jwks) : String(u).includes('api.github.com') ? (asked.push([String(u), o]), github()) : real(u, o));
 const sha = x => createHash('sha256').update(x).digest(), bearer = t => ({ authorization: 'Bearer ' + t });
 // a passkey, made the way a browser makes one
@@ -40,4 +40,7 @@ test('without the key there is no button to press', async () => { const s = awai
 test('the timer counts what happened, also when GitHub refuses', async () => {
   const s = await server({ GITHUB_TOKEN: 'secret' }); await s.timer(); github = () => new Response('', { status: 401 }); asked = []; await s.timer(); assert.equal(asked.length, 3); github = () => new Response(null, { status: 204 });
   assert.deepEqual(s.run('SELECT why, n FROM health ORDER BY why').map(r => ({ ...r })), [{ why: 'http-401', n: 1 }, { why: 'ok', n: 1 }]);
+});
+test('this server alone keeps the time: GitHub would turn off a workflow with a schedule after 60 quiet days', () => {
+  const read = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8'), flow = read('.github/workflows/update.yml'); assert.doesNotMatch(flow, /^\s*schedule:/m); assert.match(flow, /^\s*workflow_dispatch:/m); assert.match(read('server/wrangler.jsonc'), /"crons": \["0 1,13 \* \* \*"\]/);
 });
