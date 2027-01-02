@@ -6,21 +6,16 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  pages: write
-  id-token: write
 concurrency:
   group: site
   cancel-in-progress: true
 jobs:
   tests:
     uses: ./.github/workflows/tests.yml
-  site:
+  build:
     needs: tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/cache@v6
@@ -41,12 +36,69 @@ jobs:
         run: |
           mkdir _site
           cp -r *.html *.js *.webmanifest *.png data engine fonts vendor _site/
-          cp full/* _site/engine/
-          split -b 8388608 -d -a 2 full/stockfish-19.wasm _site/engine/stockfish-19.part      # the parts live.js downloads and keeps one by one
+          cp full/stockfish-19.js _site/engine/
+          split -b 8388608 -d -a 2 full/stockfish-19.wasm _site/engine/stockfish-19.part      # the parts live.js downloads and keeps one by one. The whole file stays out: nothing asks for it
           [ "$(ls _site/engine/stockfish-19.part* | wc -l)" = 12 ] && cat _site/engine/stockfish-19.part* | cmp - full/stockfish-19.wasm
-      - uses: actions/configure-pages@v6
+          echo "$GITHUB_SHA" > _site/version.txt
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
+  # The site itself: https://oneblunder.github.io, kept in a repository of its own. A copy of this project skips this and uses its own Pages below.
+  home:
+    needs: build
+    if: github.repository == 'z55h/Chess-Trainer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:                   # its key can only be used from main
+      name: oneblunder
+      url: https://oneblunder.github.io/
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check that nothing else is published at this address
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          others=$(gh api --paginate 'orgs/oneblunder/repos?per_page=100' --jq '.[] | select(.has_pages and .name != "oneblunder.github.io") | .name')
+          [ -z "$others" ] || { echo "::error::Another site shares this address and could read the account keys: $others"; exit 1; }
+      - uses: actions/download-artifact@v8
+        with:
+          name: github-pages
+      - run: mkdir _site && tar xf artifact.tar -C _site
+      - name: Get a key for that one repository, good for an hour
+        id: key
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.PUBLISH_CLIENT_ID }}
+          private-key: ${{ secrets.PUBLISH_PRIVATE_KEY }}
+          owner: oneblunder
+          repositories: oneblunder.github.io
+          permission-contents: write
+      - name: Publish
+        env:
+          KEY: ${{ steps.key.outputs.token }}
+        run: |
+          basic=$(printf 'x-access-token:%s' "$KEY" | base64 -w0); echo "::add-mask::$basic"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
+          bash scripts/publish.sh _site https://github.com/oneblunder/oneblunder.github.io.git
+      - name: Wait until the new version is there
+        run: |
+          for i in $(seq 60); do [ "$(curl -sf "https://oneblunder.github.io/version.txt?$i-$GITHUB_RUN_ID")" = "$GITHUB_SHA" ] && exit 0; sleep 15; done
+          echo "::error::The new version is not at https://oneblunder.github.io. Look at the repository's Settings, Pages."; exit 1
+  # The address before, which now shows people the way. Only after the site above is there. In a copy of this project, this is the site.
+  pages:
+    needs: [build, home]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.home.result == 'success' || needs.home.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v6
       - id: deploy
         uses: actions/deploy-pages@v5

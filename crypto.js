@@ -28,6 +28,7 @@ export async function unseal(key, box) {
 
 // ----- an account: one random key locks everything, and that key itself is kept locked by the passkey and by the recovery code -----
 export const random = n => b64(crypto.getRandomValues(new Uint8Array(n)));
+// the salt is the site's first name. It stays, or no account opens any more
 export async function derive(secret, use, size = 32) { const k = await S.importKey('raw', secret, 'HKDF', false, ['deriveBits']); return new Uint8Array(await S.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode('one-mistake'), info: new TextEncoder().encode(use) }, k, size * 8)); }
 const own = (key, use) => S.importKey('raw', key, 'AES-GCM', false, [use]), text = s => new TextEncoder().encode(s);
 // name: what the box is. It is part of the seal, so one box cannot be passed off as another.

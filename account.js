@@ -1,13 +1,13 @@
 // An account without a password: a passkey (face, finger or PIN) opens it, and the same passkey unlocks the results.
 // Everything is locked on this device before it is sent, so the server keeps boxes it cannot open.
-import { SERVER } from './config.js';
+import { SERVER, moved } from './config.js';
 import { b64, un64, random, derive, lock, unlock, nameOf, newCode, readCode } from './crypto.js';
 
 const small = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } } };
 const enc = s => new TextEncoder().encode(s);
 let acc = small.get('ct.account', null);                         // { user, token, key, code: false until a code was shown }
 const save = o => { acc = o; small.set('ct.account', o); };
-export const can = !!SERVER && !!globalThis.PublicKeyCredential, signedIn = () => !!acc?.key, expired = () => !!acc?.expired, key = () => un64(acc.key), mark = o => acc && save({ ...acc, ...o }), info = () => acc;
+export const can = !!SERVER && !!globalThis.PublicKeyCredential && !moved, signedIn = () => !!acc?.key, expired = () => !!acc?.expired, key = () => un64(acc.key), mark = o => acc && save({ ...acc, ...o }), info = () => acc;
 export class Refused extends Error { constructor(status, why) { super(why); this.status = status; } }
 
 export async function call(method, path, body, { token = acc?.token, text = false } = {}) {
@@ -16,10 +16,11 @@ export async function call(method, path, body, { token = acc?.token, text = fals
 }
 
 // ----- passkeys -----
+// this text and the salt in crypto.js keep the site's first name for good: change one and no account opens any more
 const PRF = async () => ({ prf: { eval: { first: new Uint8Array(await crypto.subtle.digest('SHA-256', enc('one-mistake passkey v1'))) } } });
 const secretOf = c => { const s = c.getClientExtensionResults().prf?.results?.first; return s ? derive(new Uint8Array(s), 'passkey') : null; };
 async function make(user, name) {                                // a new passkey; its secret locks the account's key
-  const { challenge, rp } = await call('POST', '/begin', {}), c = await navigator.credentials.create({ publicKey: { challenge: un64(challenge), rp: { id: rp, name: 'One Mistake' }, user: { id: un64(user), name, displayName: name }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' }, attestation: 'none', extensions: await PRF() } });
+  const { challenge, rp } = await call('POST', '/begin', {}), c = await navigator.credentials.create({ publicKey: { challenge: un64(challenge), rp: { id: rp, name: 'One Blunder' }, user: { id: un64(user), name, displayName: name }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' }, attestation: 'none', extensions: await PRF() } });
   let s = await secretOf(c); if (!s && c.getClientExtensionResults().prf?.enabled) try { s = await secretOf(await navigator.credentials.get({ publicKey: { challenge: un64(random(32)), rpId: rp, allowCredentials: [{ type: 'public-key', id: c.rawId }], userVerification: 'required', extensions: await PRF() } })); } catch { /* the recovery code still opens the account */ }
   const r = c.response; return { sent: { id: c.id, client: b64(r.clientDataJSON), data: b64(r.getAuthenticatorData()), spki: b64(r.getPublicKey()), alg: r.getPublicKeyAlgorithm() }, secret: s };
 }

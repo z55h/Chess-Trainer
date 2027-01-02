@@ -2,15 +2,14 @@
 // also in locked boxes on the server, so it is there on every device. Nobody else's results are ever loaded.
 import { addGame, keyOf, rename, NAMES } from './core.js';
 import { newKey, publicOf, isKey, unseal, un64 } from './crypto.js';
-import * as A from './account.js'; import { count } from './health.js';
+import * as A from './account.js'; import { count } from './health.js'; import { HOME, REPO, moved } from './config.js';
 export const DAY = 86400000, STEPS = [0, 1, 3, 7, 16, 35];
 const opening = new Promise((ok, no) => { const r = indexedDB.open('trainer', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }).catch(() => null), memory = new Map();
 const tx = async (mode, f) => { const d = await opening; if (!d) return; return new Promise((ok, no) => { const r = f(d.transaction('kv', mode).objectStore('kv')); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); };
 const read = async (k, d) => { try { return (await tx('readonly', s => s.get(k))) ?? memory.get(k) ?? d; } catch { return memory.get(k) ?? d; } }, write = async (k, v) => { memory.set(k, v); try { await tx('readwrite', s => s.put(v, k)); } catch (x) { count('store', x); /* private mode: kept until the tab closes */ } }, erase = async k => { memory.delete(k); try { await tx('readwrite', s => s.delete(k)); } catch { /* ignore */ } };
 const small = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } } };
 const json = (u, d) => fetch(u, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : d)).catch(() => d), same = (a, b) => (a || '').toLowerCase() === (b || '').toLowerCase();
-const host = /^([\w-]+)\.github\.io$/.exec(location.hostname), repo = host ? `${host[1]}/${location.pathname.split('/')[1] || host[0]}` : null;
-export const live = !!repo, sourceLink = repo && `https://github.com/${repo}`, siteLink = () => location.origin + location.pathname;
+export const live = /\.github\.io$/.test(location.hostname), sourceLink = `https://github.com/${REPO}`, siteLink = () => (moved ? HOME + '/' : location.origin + location.pathname);
 
 // ----- players used on this device -----
 const blank = () => ({ cards: {}, days: {}, saved: {} }); // before anyone gave a name, progress waits on the device and joins the first player opened

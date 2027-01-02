@@ -1,4 +1,4 @@
-// Accounts for One Mistake: passkeys to get in, and boxes that only their owner can open.
+// Accounts for One Blunder: passkeys to get in, and boxes that only their owner can open.
 // What arrives here is already sealed on the person's device. This server checks who someone is and hands them their own boxes, nothing more.
 const enc = new TextEncoder(), dec = new TextDecoder(), now = () => Math.floor(Date.now() / 1000), DAY = 86400;
 const b64 = b => { let s = ''; for (const x of new Uint8Array(b)) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
@@ -56,7 +56,7 @@ async function wake(env) {
 }
 const ROUTES = {
   async 'POST /health'(req, env) {
-    need(req.headers.get('origin') === env.ORIGIN, 403, 'origin'); await limit(env, 'h' + await visitor(req, env), 120, 3600); const text = await req.text(); need(text.length < 8000, 413, 'big'); const l = JSON.parse(text), day = Math.floor(now() / DAY), whole = (x, most) => Number.isSafeInteger(x) && x >= 0 && x <= most;
+    need([env.ORIGIN, env.OLD_ORIGIN].includes(req.headers.get('origin') || ''), 403, 'origin'); await limit(env, 'h' + await visitor(req, env), 120, 3600); const text = await req.text(); need(text.length < 8000, 413, 'big'); const l = JSON.parse(text), day = Math.floor(now() / DAY), whole = (x, most) => Number.isSafeInteger(x) && x >= 0 && x <= most;
     need(Array.isArray(l) && l.length > 0 && l.length <= 40 && l.every(x => x && WHAT.includes(x.what) && typeof x.why === 'string' && WHY.test(x.why) && whole(x.n, 10000) && x.n > 0 && whole(x.ms, 1e9)), 400, 'health'); need((await env.DB.prepare('SELECT count(*) n FROM health WHERE day = ?1').bind(day).first()).n < 1000, 503, 'full');
     await env.DB.batch([env.DB.prepare('DELETE FROM health WHERE day < ?1').bind(day - KEPT), ...l.map(x => note(env, day, x))]); return {};
   },
@@ -93,6 +93,8 @@ const ROUTES = {
   async 'PUT /job'(req, env, u, url) { await robot(req, env); const g = k => url.searchParams.get(k) || '', job = await env.DB.prepare('SELECT 1 FROM autos WHERE user = ?1 AND id = ?2').bind(g('user'), g('id')).first(); need(job, 404, 'gone'); if (g('part')) return keep(env, g('user'), `${g('id')}/s-${g('part')}`, await req.text()); const s = await req.text(); need(s.length < 200000, 413, 'big'); await env.DB.prepare('UPDATE autos SET state = ?3 WHERE user = ?1 AND id = ?2').bind(g('user'), g('id'), s).run(); return {}; },
 };
 const OPEN = ['POST /begin', 'POST /register', 'POST /login', 'POST /recover', 'GET /jobs', 'PUT /job', 'POST /health', 'GET /health'];
+// what a page at the old address may still do: save what is on that device, make a recovery code, and leave
+const LEAVING = ['GET /boxes', 'GET /box', 'PUT /box', 'DELETE /box', 'POST /code', 'POST /logout', 'POST /health'];
 // was: the version this device last saw. If another device wrote since, nothing is overwritten and this one looks again first.
 async function keep(env, u, name, data, was = null) {
   need(NAME.test(name), 400, 'name'); need(data.length > 0 && data.length <= LIMIT.box, 413, 'big'); need(/^[\w-]+$/.test(data), 400, 'data'); const r = await env.DB.prepare('SELECT count(*) n, coalesce(sum(size), 0) s FROM boxes WHERE user = ?1 AND name <> ?2').bind(u, name).first(); need(r.n < LIMIT.boxes && r.s + data.length <= LIMIT.total, 413, 'full');
@@ -100,7 +102,7 @@ async function keep(env, u, name, data, was = null) {
 }
 let jwks; async function robot(req, env) {
   const [h, p, s] = (/^Bearer (.+)$/.exec(req.headers.get('authorization') || '')?.[1] || '').split('.'); need(s, 401, 'token'); let head, body; try { head = JSON.parse(dec.decode(un64(h))); body = JSON.parse(dec.decode(un64(p))); } catch { throw new Bad(401, 'token'); }
-  const ISS = 'https://token.actions.githubusercontent.com'; need(head.alg === 'RS256' && body.iss === ISS && body.aud === env.ORIGIN && body.exp > now() && body.repository === env.REPO && body.ref === 'refs/heads/main', 403, 'token');
+  const ISS = 'https://token.actions.githubusercontent.com'; need(head.alg === 'RS256' && body.iss === ISS && (body.aud === env.ORIGIN || (env.OLD_ORIGIN && body.aud === env.OLD_ORIGIN)) && body.exp > now() && body.repository === env.REPO && body.ref === 'refs/heads/main', 403, 'token');
   if (!jwks?.keys.some(k => k.kid === head.kid)) jwks = await (await fetch(ISS + '/.well-known/jwks')).json(); const k = jwks.keys.find(k => k.kid === head.kid); need(k, 403, 'token');
   const key = await crypto.subtle.importKey('jwk', { kty: k.kty, n: k.n, e: k.e }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']); need(await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, un64(s), enc.encode(`${h}.${p}`)), 403, 'token');
 }
@@ -113,11 +115,12 @@ export default {
     await ready(env, () => note(env, Math.floor(now() / DAY), { what: 'update', why, n: 1, ms: 0 }).run());
   },
   async fetch(req, env) {
-    const cors = { 'access-control-allow-origin': env.ORIGIN, 'access-control-allow-methods': 'GET, POST, PUT, DELETE', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '86400', vary: 'Origin', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
+    const url = new URL(req.url), old = !!env.OLD_ORIGIN && req.headers.get('origin') === env.OLD_ORIGIN, may = !old || LEAVING.includes(`${req.method === 'OPTIONS' ? req.headers.get('access-control-request-method') : req.method} ${url.pathname}`);
+    const cors = { 'access-control-allow-origin': old && may ? env.OLD_ORIGIN : env.ORIGIN, 'access-control-allow-methods': 'GET, POST, PUT, DELETE', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '86400', vary: 'Origin', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     const reply = (body, status = 200, type = 'application/json') => new Response(body, { status, headers: { ...cors, 'content-type': type } });
     try {
-      const url = new URL(req.url), name = `${req.method} ${url.pathname}`, run = Object.hasOwn(ROUTES, name) && ROUTES[name]; need(run, 404, 'nothing here'); need(+(req.headers.get('content-length') || 0) <= LIMIT.box, 413, 'big');
+      need(may, 403, 'moved'); const name = `${req.method} ${url.pathname}`, run = Object.hasOwn(ROUTES, name) && ROUTES[name]; need(run, 404, 'nothing here'); need(+(req.headers.get('content-length') || 0) <= LIMIT.box, 413, 'big');
       const go = async () => run(req, env, OPEN.includes(name) ? null : await who(req, env), url), out = await ready(env, go);
       return out instanceof Response ? reply(out.body, 200, 'text/plain') : reply(JSON.stringify(out));
     } catch (e) { const s = e instanceof Bad ? e.status : e instanceof SyntaxError ? 400 : 500; if (s === 500) console.error(e.message); return reply(JSON.stringify({ error: s === 500 ? 'try again' : e.message }), s); }
