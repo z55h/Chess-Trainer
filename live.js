@@ -31,7 +31,8 @@ export async function prepare(onProgress) {
   if (!strong()) return false; if (await haveFull()) return true; if (hopeless) return false; if (onProgress) hear.add(onProgress);
   getting ??= (async () => { const t = Date.now(); stopper = new AbortController(); try { for (let k = 0, left = PARTS; ; k++) try { await getFull(p => hear.forEach(f => f(p)), stopper.signal); break; } catch (x) { if (whyOf(x) !== 'net') throw x; const now = (await shelf()).todo.length; if (now < left) { left = now; k = 0; } if (k > 3) throw x; await new Promise(f => setTimeout(f, 2000 * 2 ** k)); } count('download', 'ok', Date.now() - t); return true; } catch (x) { count('download', x); hopeless = !['net', 'cancelled'].includes(whyOf(x)); return false; } finally { getting = stopper = null; hear.clear(); } })(); return (await getting) && strong();
 }
-export async function choose(full) { if (!full) { mem.set('ct.full', '0'); return stopper?.abort(); } hopeless = false; mem.set('ct.fullBad', null); mem.set('ct.full', '1'); }
+// trying again after it failed on this device starts from a fresh copy: the one that is here may be damaged. Only then, so nobody else downloads it twice.
+export async function choose(full) { if (!full) { mem.set('ct.full', '0'); return stopper?.abort(); } hopeless = false; if (isBroken()) { have = false; await caches.delete(KEEP).catch(() => {}); } mem.set('ct.fullBad', null); mem.set('ct.full', '1'); }
 
 // ---------- engines that answer one question at a time ----------
 const wire = (e, w) => new Promise((ok, no) => { w.onmessage = m => String(m.data).split('\n').forEach(l => e.line(l.trim())); w.onerror = () => { e.fail(); no(new Error('engine')); }; });
