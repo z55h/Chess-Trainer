@@ -30,7 +30,7 @@ Accounts need a small server, and the free plan of Cloudflare Workers is enough.
 1. In `server/wrangler.jsonc`, set `ORIGIN` to your site's address without a path, `RPID` to the same without `https://`, and `REPO` to `<your-name>/<repository>`.
 2. In the `server` folder, run `npx wrangler deploy`. It creates the database, and the tables are made on first use.
 3. Put the address it prints in `config.js`.
-4. For updates on time and the "Update now" button, the server needs a key that lets it start the workflow. On GitHub, make a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for this repository only, with the permission "Actions: Read and write". Then run `npx wrangler secret put GITHUB_TOKEN` in the `server` folder and paste it. Without it, GitHub's own timer runs the update, often hours late.
+4. For the 12-hour update and the "Update now" button, the server needs a key that lets it start the workflow. On GitHub, make a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for this repository only, with the permission "Actions: Read and write". Then run `npx wrangler secret put GITHUB_TOKEN` in the `server` folder and paste it. Without it, or once it expires, the update only runs when you press "Run workflow" on GitHub.
 
 ### Tests
 

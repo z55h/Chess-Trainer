@@ -1,7 +1,6 @@
 name: Analyse new games
 on:
-  schedule:
-    - cron: '23 1,13 * * *'        # a spare: GitHub can start this many hours late
+  # No schedule here: in a public repository without activity for 60 days, GitHub turns off a workflow that has one.
   workflow_dispatch:               # the accounts server starts it at 04:00 and 16:00 in Riyadh, or when someone asks. Also the "Run workflow" button
 permissions:
   contents: read
