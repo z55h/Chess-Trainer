@@ -8,6 +8,7 @@ import * as study from './study.js';
 import * as E from './live.js';
 import * as endgame from './endgame.js';
 import { count, counting } from './health.js';
+import { moved } from './config.js';
 import { playThrough } from './play.js';
 import * as O from './openings.js';
 const { answer, today } = store;
@@ -389,7 +390,7 @@ $('auto').onclick = () => doing('autoMsg', async () => showAuto(await store.auto
 $('accNew').onclick = () => doing('accMsg', async () => { await signUp(me.name); account(); }); $('keepNew').onclick = () => doing('keepMsg', async () => { await signUp(me.name); home(); });
 for (const k of ['accIn', 'keepIn', 'toIn']) $(k).onclick = signInBox; $('inClose').onclick = () => $('inBox').close(); $('inOther').onclick = () => askCode(T.inCodeText);
 $('inKey').onclick = () => doing('inMsg', async () => { const r = await A.login(); if (r === true) return entered(); finishIn = r; askCode(T.inNeedCode); });
-$('inForm').onsubmit = e => { e.preventDefault(); doing('inMsg', async () => { await (finishIn || A.recover)($('inCode').value); $('inCode').value = ''; await entered(); }); };
+$('inForm').onsubmit = e => { e.preventDefault(); doing('inMsg', async () => { await (finishIn || A.recover)($('inCode').value); $('inCode').value = ''; await entered(); if (A.info()?.bare && me) { view('me'); $('accMsg').textContent = T.movedKey; } }); };
 $('accKey').onclick = () => doing('accMsg', async () => { await A.addPasskey(me.name); account(); $('accMsg').textContent = T.keyAdded; }); $('accCode').onclick = () => doing('accMsg', async () => { showCode(await A.freshCode()); });
 $('codeCopy').onclick = async () => { try { await navigator.clipboard.writeText($('code').textContent); $('codeMsg').textContent = T.copied; } catch { $('codeMsg').textContent = T.copyBad; } }; $('codeOk').onclick = () => { $('codeBox').close(); $('code').textContent = ''; };
 { let forced = false; $('accOut').onclick = () => doing('accMsg', async () => { job = 0; if (!forced) try { await store.sync(true); } catch { forced = true; $('accMsg').textContent = T.outBad; $('accOut').textContent = T.outAnyway; return; } forced = false; $('accOut').textContent = T.signOut; await A.logout(); await store.wipeAll(); me = db = null; startPage(); }); }
@@ -404,8 +405,11 @@ const stage = () => { const my = session; return { board, ask, played, wrong, pa
 endgame.setup({ db: () => db, cards: () => store.progress.cards, train: items => train(null, items, 'endings'), playThrough: o => playThrough(stage(), o), score: fen => score(fen, 400000), arrow: u => board.arrows([[u, 'opp']]), leave: () => view('endings'), ask, next, at, after, san, mv, when });
 $('aEnd').onclick = () => view('endings'); $('eBack').onclick = () => startPage();
 (async () => {
+  if (moved && await (await import('./moved.js')).start({ say: showCode, doing })) return;
+  const sent = /^#(in|in-ar|ar)$/.exec(location.hash)?.[1]; if (sent) history.replaceState(history.state, '', location.pathname);      // sent here by the old address
   fetch('data/puzzles.json').then(r => r.json()).then(x => { puzzles = x; }).catch(() => {});
   const p = store.active(); if (p) await open({ ...p }); else { startPage(); if (A.signedIn()) entered(); }
+  if (/^in/.test(sent || '') && A.can && !A.signedIn()) { signInBox(); askCode(T.inCodeText); }
   if ('serviceWorker' in navigator && /github\.io$|^localhost$/.test(location.hostname)) {
     const ready = navigator.serviceWorker.register('sw.js').catch(() => null);       // once it is in charge, one reload lets the engine use several cores
     const again = () => { const busy = job || document.querySelector('dialog[open]') || !$('study').hidden || !$('train').hidden || (!$('start').hidden && ($('inCc').value || $('inLi').value)); if (self.crossOriginIsolated || +sessionStorage.getItem('ct.iso') > 1 || busy) return; sessionStorage.setItem('ct.iso', +sessionStorage.getItem('ct.iso') + 1); location.reload(); }; if (navigator.serviceWorker.controller) again(); else { navigator.serviceWorker.addEventListener('controllerchange', again); ready.then(r => r?.active && again()); }      // it can be there already without being in charge of this visit

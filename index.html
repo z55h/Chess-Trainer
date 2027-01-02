@@ -2,14 +2,14 @@
 <html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
-<title>One Mistake</title>
+<title>One Blunder</title>
 <meta name="description" content="Find the one chess mistake that costs you the most, and train on it until it is gone.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.chess.com https://lichess.org https://tablebase.lichess.ovh https://*.workers.dev; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#17508f">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="One Mistake">
+<meta name="apple-mobile-web-app-title" content="One Blunder">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preload" href="fonts/ibm-plex-sans-arabic-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="fonts/alexandria-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="modulepreload" href="app.js"><link rel="modulepreload" href="core.js"><link rel="modulepreload" href="text.js"><link rel="modulepreload" href="store.js"><link rel="modulepreload" href="study.js"><link rel="modulepreload" href="live.js"><link rel="modulepreload" href="board.js"><link rel="modulepreload" href="account.js"><link rel="modulepreload" href="crypto.js"><link rel="modulepreload" href="health.js"><link rel="modulepreload" href="config.js"><link rel="modulepreload" href="play.js"><link rel="modulepreload" href="openings.js"><link rel="modulepreload" href="endgame.js"><link rel="modulepreload" href="endings.js"><link rel="modulepreload" href="vendor/chess.js"><link rel="modulepreload" href="vendor/pieces.js">
@@ -37,6 +37,8 @@ bdi{unicode-bidi:isolate;direction:ltr}
 </style>
 </head>
 <body>
+<section class="sec tint" id="movedBar" style="padding-block:14px" hidden><div class="in keep"><p style="color:inherit" data-t="movedBar">One Blunder has moved. Results you saved here without an account stay here.</p><a class="btn" id="movedLink" data-t="movedGo">Open the new address</a></div></section>
+<main id="moved" hidden><section class="sec"><div class="in"><h1 data-t="movedTitle">One Blunder has moved</h1><p id="movedText"></p><p id="movedSaved" class="soft" role="status"></p><div class="act"><button id="movedCode" data-t="accCode">New recovery code</button><button class="alt" id="movedLeave" data-t="movedLeave">I have my code, take me there</button></div><p id="movedMsg" role="status"></p></div></section></main>
 <div id="top"><header id="bar" class="in" hidden><b id="whoName"></b><nav><button class="link" id="toHome" data-t="navHome">My mistake</button><button class="link" id="toGames" data-t="navGames">Analysis</button><button class="link" id="toOpen" data-t="navOpen">Openings</button><button class="link" id="toEnd" data-t="navEnd">Endgames</button><button class="link" id="toMe" data-t="navMe">Account</button></nav></header></div>
 <main id="start">
 <style>
@@ -55,7 +57,7 @@ form .go button,.pickSpeed button,#known button{background:#fff;color:#103a68}
 #known{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}#known button{min-height:44px;padding:8px 16px;font-size:16px;background:#ffffff24;color:#fff}
 @media(max-width:760px){#start .hero2{grid-template-columns:minmax(0,1fr);padding-block:16px 36px}#start .pic{max-width:300px}}
 </style>
-<div class="first"><div class="in site"><b>One Mistake</b><span><button class="link" data-lang type="button"></button><button class="link" id="toIn" type="button" data-t="signIn" hidden>Sign in</button></span></div>
+<div class="first"><div class="in site"><b>One Blunder</b><span><button class="link" data-lang type="button"></button><button class="link" id="toIn" type="button" data-t="signIn" hidden>Sign in</button></span></div>
 <div class="in hero2">
   <div>
     <h1 data-t="startTitle">What mistake costs you the most?</h1>

@@ -1,0 +1,18 @@
+// Where the site goes: the same address everywhere, and the script that puts it there, against a repository on this computer.
+import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { execFileSync, spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url'; import { HOME, OLD, REPO } from '../config.js';
+const root = fileURLToPath(new URL('..', import.meta.url)), read = f => fs.readFileSync(path.join(root, f), 'utf8');
+test('the site, the accounts server and the publishing agree on the address', () => {
+  const w = JSON.parse(read('server/wrangler.jsonc').replace(/ \/\/ .*$/gm, '')); assert.deepEqual(w.vars, { ORIGIN: HOME, RPID: new URL(HOME).host, REPO, OLD_ORIGIN: OLD }); assert.equal(HOME, HOME.toLowerCase()); assert.equal(w.name, 'one-mistake'); assert.equal(w.d1_databases[0].database_name, 'one-mistake');
+  const y = read('.github/workflows/site.yml'); assert.ok(y.includes(HOME + '/version.txt')); assert.ok(y.includes(`github.repository == '${REPO}'`)); assert.doesNotMatch(read('scripts/update.mjs'), /REPOSITORY_OWNER|github\.io/);
+});
+test('every file the page needs offline is there', () => { const l = /FILES = \[(.*?)\]/.exec(read('sw.js'))[1].match(/'[^']+'/g).map(x => x.slice(1, -1)); for (const f of l) assert.ok(f === './' || fs.existsSync(path.join(root, f)), f); for (const f of fs.readdirSync(root).filter(f => f.endsWith('.js') && f !== 'sw.js')) assert.ok(l.includes(f), f); });
+test('nobody sees the old name', () => { for (const f of ['index.html', 'text.js', 'manifest.webmanifest']) assert.doesNotMatch(read(f), /One Mistake/, f); assert.match(read('text.js'), /title: 'خطأ واحد'/); });
+test('publishing replaces what was there, leaves out nothing, and refuses a broken site', { timeout: 60000 }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'publish-')), to = path.join(dir, 'to.git'), site = path.join(dir, 'site'), git = (...a) => execFileSync('git', ['-C', to, ...a], { encoding: 'utf8' }).trim(), run = () => spawnSync('bash', [path.join(root, 'scripts/publish.sh'), site, to], { encoding: 'utf8' });
+  try {
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', to]); fs.mkdirSync(path.join(site, 'engine'), { recursive: true }); for (const f of ['index.html', 'app.js', 'sw.js', 'gone.js', 'engine/stockfish-19.js', ...Array.from({ length: 12 }, (_, i) => `engine/stockfish-19.part${String(i).padStart(2, '0')}`)]) fs.writeFileSync(path.join(site, f), f); fs.writeFileSync(path.join(site, 'version.txt'), 'one');
+    let r = run(); assert.equal(r.status, 0, r.stderr); const l = git('ls-tree', '-r', '--name-only', 'main').split('\n'); assert.equal(l.length, 20); for (const f of ['.nojekyll', 'README.md', 'gone.js', 'engine/stockfish-19.part11']) assert.ok(l.includes(f), f);
+    fs.rmSync(path.join(site, 'gone.js')); fs.writeFileSync(path.join(site, 'version.txt'), 'two'); r = run(); assert.equal(r.status, 0, r.stderr); assert.equal(git('show', 'main:version.txt'), 'two'); assert.ok(!git('ls-tree', '-r', '--name-only', 'main').includes('gone.js')); assert.equal(git('rev-list', '--count', 'main'), '2'); assert.match(run().stdout, /nothing new/);
+    fs.rmSync(path.join(site, 'engine/stockfish-19.part11')); assert.notEqual(run().status, 0); fs.writeFileSync(path.join(site, 'engine/stockfish-19.part11'), 'x'); fs.truncateSync(path.join(site, 'engine/stockfish-19.part11'), 26 << 20); r = run(); assert.notEqual(r.status, 0); assert.match(r.stdout, /too big/); assert.equal(git('rev-list', '--count', 'main'), '2');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

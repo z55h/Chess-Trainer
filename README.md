@@ -1,4 +1,6 @@
-# One Mistake
+# One Blunder
+
+**https://oneblunder.github.io**
 
 A chess trainer that works on one mistake at a time. Enter your Chess.com or Lichess username and it analyses your games with Stockfish, shows the mistake that costs you the most, trains you on positions from your own games until it happens less in your real games, then moves to the next one.
 
@@ -19,7 +21,7 @@ A chess trainer that works on one mistake at a time. Enter your Chess.com or Lic
 
 ## Run your own copy
 
-1. Fork this repository and set `SERVER` in `config.js` to `''`. The site then works without accounts, with everything kept on each device.
+1. Fork this repository. In `config.js`, set `SERVER` to `''` and `REPO` to `<your-name>/<repository>`. The site then works without accounts, with everything kept on each device.
 2. In Settings, open Pages and set the source to GitHub Actions.
 3. In the Actions tab, enable workflows and run "Publish the site" once. Your site opens at `https://<your-name>.github.io/<repository>/`.
 
@@ -27,10 +29,20 @@ A chess trainer that works on one mistake at a time. Enter your Chess.com or Lic
 
 Accounts need a small server, and the free plan of Cloudflare Workers is enough.
 
-1. In `server/wrangler.jsonc`, set `ORIGIN` to your site's address without a path, `RPID` to the same without `https://`, and `REPO` to `<your-name>/<repository>`.
+1. In `server/wrangler.jsonc`, remove `database_id`, and set `ORIGIN` to your site's address without a path, `RPID` to the same without `https://`, and `REPO` to `<your-name>/<repository>`.
 2. In the `server` folder, run `npx wrangler deploy`. It creates the database, and the tables are made on first use.
-3. Put the address it prints in `config.js`.
+3. In `config.js`, put the address it prints in `SERVER` and your site's address in `HOME`. Both sides must name the same address: passkeys and the 12-hour update depend on it. Remove `OLD_ORIGIN` from `server/wrangler.jsonc`, which is only for this site's own move.
 4. For updates on time and the "Update now" button, the server needs a key that lets it start the workflow. On GitHub, make a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for this repository only, with the permission "Actions: Read and write". Then run `npx wrangler secret put GITHUB_TOKEN` in the `server` folder and paste it. Without it, GitHub's own timer runs the update, often hours late.
+
+Give a site with accounts an address of its own. Every GitHub Pages site under one name, such as `you.github.io/a` and `you.github.io/b`, shares one browser storage, so a page on one can read the account key of the other.
+
+### How this site is published
+
+After the tests pass, `site.yml` puts the built site into [oneblunder/oneblunder.github.io](https://github.com/oneblunder/oneblunder.github.io) with `scripts/publish.sh`, and waits until it is there. It signs in as a GitHub App that can write files in that one repository and nothing else, with a key that only runs on `main` can use. **No other site may ever be published from the `oneblunder` organization**, and the workflow stops if it finds one.
+
+The address before, `z55h.github.io/Chess-Trainer`, shows people the way for 90 days (`moved.js`).
+
+Some names keep the site's first name, One Mistake, for good: the salt in `crypto.js`, the passkey text in `account.js`, the Worker and the database. Accounts could not be opened without them.
 
 ### Tests
 
@@ -50,9 +62,12 @@ There is no build step and nothing to install. To try it on your computer, run `
 | `endings.js`, `endgame.js` | The endgames, how they are recognised and judged, and playing them through |
 | `text.js` | Every word on the site, in English and Arabic |
 | `store.js`, `account.js`, `crypto.js` | What is kept on the device and in the account, passkeys, and encryption |
+| `config.js` | The site's address, its source and its accounts server |
+| `moved.js` | What the old address shows |
 | `health.js` | Counts failures and how long things take |
 | `server/worker.js` | The accounts server |
 | `scripts/update.mjs` | The 12-hour update that runs on GitHub, much deeper than a phone |
+| `scripts/publish.sh` | Puts the built site where it is served from |
 | `scripts/openings.mjs` | Builds `data/openings.json` and `data/lines.json` |
 | `scripts/endgames.mjs` | Builds `data/endgames.json`, and checks the basic endgames with the Lichess tablebase |
 

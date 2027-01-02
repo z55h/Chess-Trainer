@@ -1,11 +1,11 @@
 // The accounts server as it is, on a database in memory, with a stand-in for GitHub. For tests only.
 import http from 'node:http'; import { DatabaseSync } from 'node:sqlite'; import { webcrypto as W } from 'node:crypto'; import worker from '../server/worker.js';
-export const ORIGIN = 'https://z55h.github.io', text = x => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)), b64 = x => Buffer.from(x).toString('base64url');
+export const ORIGIN = 'https://oneblunder.github.io', OLD = 'https://z55h.github.io', text = x => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)), b64 = x => Buffer.from(x).toString('base64url');
 export async function server(more = {}) {
   const db = new DatabaseSync(':memory:'), run = (q, a = []) => db.prepare(q).all(...(a.length ? [Object.fromEntries(a.map((v, i) => ['?' + (i + 1), v]))] : [])), stmt = (q, a) => ({ q, a, bind: (...x) => stmt(q, x), first: async () => run(q, a)[0] ?? null, all: async () => ({ results: run(q, a) }), run: async () => { run(q, a); } });
-  const env = { ORIGIN, RPID: 'z55h.github.io', REPO: 'z55h/Chess-Trainer', PAUSE: 0, DB: { prepare: q => stmt(q), batch: async l => { db.exec('BEGIN'); try { const r = l.map(s => run(s.q, s.a)); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } } }, ...more };
+  const env = { ORIGIN, RPID: 'oneblunder.github.io', OLD_ORIGIN: OLD, REPO: 'z55h/Chess-Trainer', PAUSE: 0, DB: { prepare: q => stmt(q), batch: async l => { db.exec('BEGIN'); try { const r = l.map(s => run(s.q, s.a)); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } } }, ...more };
   const call = (method, path, body, headers = {}) => worker.fetch(new Request('https://server' + path, { method, body: body == null ? undefined : typeof body === 'string' ? body : JSON.stringify(body), headers: { origin: ORIGIN, ...headers } }), env);
-  return { env, run, call, timer: () => worker.scheduled({}, env) };
+  return { env, run, call, direct: q => worker.fetch(q, env), timer: () => worker.scheduled({}, env) };
 }
 // what GitHub signs for the update. Returns the note and the answer to "which keys does GitHub use?"
 const keys = await W.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);

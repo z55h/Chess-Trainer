@@ -1,6 +1,6 @@
 // Runs on GitHub every 12 hours. For each account that has it on: fetch new games, analyse, lock the result for that person, hand it to the accounts server.
 // The repository and its logs are public, so nothing about anyone is written or printed here.
-import os from 'os'; import fs from 'fs'; import { analyseGame, whyOf, missing, lastOf, goodName, SPEEDS } from '../core.js'; import { seal, isPub, b64 } from '../crypto.js'; import { SERVER } from '../config.js'; import { nativeEngine } from './native.mjs';
+import os from 'os'; import fs from 'fs'; import { analyseGame, whyOf, missing, lastOf, goodName, SPEEDS } from '../core.js'; import { seal, isPub, b64 } from '../crypto.js'; import { SERVER, HOME } from '../config.js'; import { nativeEngine } from './native.mjs';
 const server = process.env.SERVER || SERVER; if (!server) { console.log('no accounts server'); process.exit(0); }
 const FIRST = +process.env.FIRST || 400, PART = 50, stop = Date.now() + (+process.env.MINUTES || 150) * 60000, CORES = +process.env.CORES || os.cpus().length;
 const set = (a, b) => ({ quick: +process.env.QUICK || a, deep: +process.env.DEEP || b, foe: true });
@@ -8,8 +8,7 @@ const set = (a, b) => ({ quick: +process.env.QUICK || a, deep: +process.env.DEEP
 const START = set(60000, 600000), AFTER = set(200000, 4000000);
 const get = async (u, o = {}) => { for (let i = 0; ; i++) { const r = await fetch(u, { ...o, headers: { 'User-Agent': 'chess-trainer (github.com/' + (process.env.GITHUB_REPOSITORY || 'local') + ')', ...o.headers } }); if (r.status !== 429 || i > 2) return r; await new Promise(f => setTimeout(f, 61000)); } };
 // GitHub signs a short note saying which repository this is. The server checks it, so there is no password to keep anywhere.
-const site = process.env.ORIGIN || `https://${process.env.GITHUB_REPOSITORY_OWNER}.github.io`.toLowerCase();
-const pass = async () => process.env.PASS || (await (await fetch(`${process.env.ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encodeURIComponent(site)}`, { headers: { Authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN } })).json()).value;
+const pass = async () => process.env.PASS || (await (await fetch(`${process.env.ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encodeURIComponent(HOME)}`, { headers: { Authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN } })).json()).value;
 const call = async (method, path, body) => { for (let i = 0; ; i++) { const r = await fetch(server + path, { method, body, headers: { Authorization: 'Bearer ' + await pass() } }).catch(e => ({ ok: false, status: 0 })); if (r.ok || i > 2 || [401, 403, 404, 413].includes(r.status)) { if (!r.ok) throw new Error('server ' + r.status); return r.json(); } await new Promise(f => setTimeout(f, 5000)); } };
 // Everything that goes wrong is counted here, in one word each, and makes the run fail, so that GitHub shows it in red. An account that no longer exists is only noted.
 const bad = {}, notes = {}, tally = (o, k) => { o[k] = (o[k] || 0) + 1; }, t0 = Date.now(); let people = 0, fine = 0, done = 0;

@@ -1,8 +1,11 @@
 {
-  "name": "one-mistake",
+  "name": "one-mistake",                                          // the first name of the site. The Worker and the database keep it
   "main": "worker.js",
   "compatibility_date": "2026-12-01",
   "triggers": { "crons": ["0 1,13 * * *"] },                     // 04:00 and 16:00 in Riyadh
-  "vars": { "ORIGIN": "https://z55h.github.io", "RPID": "z55h.github.io", "REPO": "z55h/Chess-Trainer" },
-  "d1_databases": [{ "binding": "DB", "database_name": "one-mistake" }]
+  "vars": {
+    "ORIGIN": "https://oneblunder.github.io", "RPID": "oneblunder.github.io", "REPO": "z55h/Chess-Trainer",
+    "OLD_ORIGIN": "https://z55h.github.io"                       // the address before. Pages there may only save, make a recovery code and sign out
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "one-mistake", "database_id": "6902fd2c-0da0-4608-919d-455af272f391" }]
 }
