@@ -1,4 +1,4 @@
-import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import { Chess } from '../vendor/chess.js'; import { whyOf, missing, analyseGame, Engine, plan, emptyDb, addGame, pack, unpack } from '../core.js'; import { newKey, publicOf, seal, unseal, lock, unlock } from '../crypto.js'; import { both } from '../text.js'; import { engineOf, games, shorts } from './engine.mjs';
+import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import { Chess } from '../vendor/chess.js'; import { whyOf, missing, analyseGame, Engine, plan, emptyDb, addGame, pack, unpack, classify, rename, NAMES } from '../core.js'; import { newKey, publicOf, seal, unseal, lock, unlock } from '../crypto.js'; import { both } from '../text.js'; import { engineOf, games, shorts } from './engine.mjs';
 
 test('errors become one word and never carry their message', () => {
   const e = (m, o) => Object.assign(new Error(m), o); for (const [x, w] of [[e('cc 429'), 'busy'], [e('li 404'), 'gone'], [e('server 503'), 'http-503'], [e('server 0'), 'net'], [new TypeError('fetch failed'), 'net'], [new TypeError('Load failed'), 'net'], [e('engine'), 'engine'], [e('x', { name: 'TimeoutError' }), 'timeout'], [e('x', { name: 'AbortError' }), 'cancelled'], [e('x', { status: 413 }), 'http-413'], [new SyntaxError('"bandar" is not JSON'), 'answer'], [new TypeError('bandar is undefined'), 'bug'], [undefined, 'bug']]) assert.equal(whyOf(x), w);
@@ -24,6 +24,22 @@ test('a short game counts when somebody made a mistake in it', async () => {
 });
 test('one mistake is chosen once there are enough games', () => {
   const db = emptyDb(); for (let i = 0; i < 80; i++) addGame(db, { game: { id: 'g' + i, t: i, n: 30, me: 'w', res: 'L' }, errors: i % 2 ? [{ id: 'e' + i, g: 'g' + i, t: i, ply: 20, kind: 'capture', p0: 60, p1: 20, reply: ['a1a2'], ok: [] }] : [], safe: null }); assert.equal(plan(db).focus.kind, 'capture');
+});
+// [name, position, move played, best line, their answer, ply]
+const NAMED = [
+  ['capture', 'rnbqkb1r/pppp1ppp/5n2/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3', 'b1c3', ['h5e5'], ['f6h5'], 4],                                        // a queen left where it is attacked
+  ['tactic', 'r3k3/8/8/3n4/8/8/P6P/R5K1 b q - 0 30', 'd5e3', ['d5b4', 'g1f2'], ['a1e1', 'e8d7', 'e1e3'], 59],                                               // a pin that wins the knight a move later
+  ['missed', 'r3k3/8/8/3n4/4P3/8/P6P/R5K1 w q - 0 30', 'h2h3', ['e4d5'], ['d5c3'], 58],
+  ['pawn', '4k3/8/8/3p4/4P3/8/8/4K2R w K - 0 40', 'e1e2', ['e4d5'], ['e8e7'], 78],
+  ['endgame', '4k3/5p2/8/8/8/8/5P2/4K2R w K - 0 40', 'h1g1', ['h1h8'], ['e8e7'], 78],
+  ['opening', 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 'f2f3', ['e2e4'], ['e7e5'], 0]];
+test('each kind of mistake gets its name', () => { for (const [name, fen, mv, best, reply, ply] of NAMED) assert.equal(classify(fen, mv, { mate: null, pv: best }, { mate: null, pv: reply }, ply).kind, name, name); assert.equal(classify(NAMED[5][1], 'f2f3', { mate: null, pv: ['e2e4'] }, { mate: -2, pv: ['e7e5'] }, 0).kind, 'mate'); });
+test('the end of the engine\'s line does not change a name', () => {
+  const fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', best = ['e2e4', 'e7e5', 'g1f3'], tails = [[], ['d8h4', 'g1h3', 'h4h2'], ['d7d5', 'e4d5', 'd8d5', 'b1c3', 'd5e5']], l = tails.map(t => classify(fen, 'g2g4', { mate: null, pv: best }, { mate: null, pv: ['d7d5', 'f1g2', 'c8g4', ...t] }, 0).kind); assert.deepEqual(l, ['pawn', 'pawn', 'pawn']);
+});
+test('a saved mistake gets the name a new analysis gives', async () => {
+  const c = new Chess(); for (const m of 'e4 e5 Qh5 Nf6 Nc3 Nc6 d3 d6'.split(' ')) c.move(m); const r = await analyseGame({ id: 'li1', t: 1, me: 'w', res: 'L', init: 300, inc: 0, clock: [], moves: c.history({ verbose: true }).map(m => m.from + m.to) }, engineOf()); assert.equal(r.game.v, NAMES); assert.ok(r.errors.length);
+  for (const e of r.errors) { const { kind, why, phase } = e; assert.deepEqual(rename({ ...JSON.parse(JSON.stringify(e)), kind: 'plan', why: '' }), { kind, why, phase }); } assert.equal(rename({ ...r.errors[0], kind: 'mate', why: '7' }).kind, 'mate', 'a mate stays: its score is not kept');
 });
 test('scores survive being packed', () => { for (const s of [{ cp: 35, mate: null }, { cp: null, mate: 3 }, { cp: null, mate: -1 }]) assert.deepEqual(unpack(pack(s)), s); });
 test('only the right key opens a box', async () => {

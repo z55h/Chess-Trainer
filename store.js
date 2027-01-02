@@ -1,6 +1,6 @@
 // What is kept for a player: analysed games, training progress and saved results. Always on this device, and with an account
 // also in locked boxes on the server, so it is there on every device. Nobody else's results are ever loaded.
-import { addGame, keyOf } from './core.js';
+import { addGame, keyOf, rename, NAMES } from './core.js';
 import { newKey, publicOf, isKey, unseal, un64 } from './crypto.js';
 import * as A from './account.js'; import { count } from './health.js'; import { HOME, REPO, moved } from './config.js';
 export const DAY = 86400000, STEPS = [0, 1, 3, 7, 16, 35];
@@ -37,6 +37,17 @@ export async function openDb(p) {
 }
 export const saveDb = (p, db) => { const { start, ...rest } = db; later(); return write('db:' + p.key, rest); };
 export function addLocal(db, r) { const id = r.game.id; if (db.games.some(g => g.id === id)) { db.games = db.games.filter(g => g.id !== id); db.errors = db.errors.filter(e => e.g !== id); db.safe = db.safe.filter(e => e.g !== id); } addGame(db, r); }
+// Games named by older rules get the names of today, all in one go, so the page never counts two kinds of names together. Nothing else about a mistake changes, and training is kept by its id, so no progress is lost.
+// The opponent's mistakes were only kept as counts under the old names. Those go, and are counted again by catchUp() in app.js. ok(): still wanted? Returns how many games it was.
+const fresh = new WeakMap();
+export async function renew(db, ok = () => true) {
+  const old = () => new Set(db.games.filter(g => (g.v || 1) < NAMES).map(g => g.id)); let t = Date.now();
+  for (;;) {
+    const ids = old(), todo = db.errors.filter(e => ids.has(e.g) && !fresh.has(e)); if (!ids.size) return 0;
+    if (!todo.length) { for (const e of db.errors) if (ids.has(e.g)) Object.assign(e, fresh.get(e)); for (const g of db.games) if (ids.has(g.id)) { g.v = NAMES; delete g.f; } return ids.size; }
+    for (const e of todo) { let x = {}; try { x = rename(e); } catch { /* a mistake that cannot be read keeps its name */ } fresh.set(e, x); if (Date.now() - t > 30) { await new Promise(f => setTimeout(f)); t = Date.now(); if (!ok()) return 0; } }
+  }
+}
 export async function openProgress(p) {
   who = p; progress = { ...blank(), ...await read('progress:' + p.key, {}) };
   const old = small.get('ct.progress', null); if (old) { merge(progress, old); await write('progress:' + p.key, progress); small.set('ct.progress', null); small.set('ct.local', null); }
@@ -50,7 +61,7 @@ export function answer(id, right) {
 const merge = (a, b) => { for (const [k, c] of Object.entries(b.cards || {})) if (!a.cards[k] || a.cards[k].at < c.at) a.cards[k] = c; for (const [d, v] of Object.entries(b.days || {})) if (!a.days[d] || a.days[d][0] < v[0] || (a.days[d][0] === v[0] && a.days[d][1] < v[1])) a.days[d] = v; for (const [k, v] of Object.entries(b.saved || {})) if (!a.saved[k] || v.gone) a.saved[k] = v; return a; };
 
 // ----- the account: the same results on every device -----
-const mark = r => `${r.game.m && r.game.ev ? 1 : 0}|${String(r.game.d || 0).padStart(6, '0')}|${r.game.f ? 1 : 0}|${r.errors.length}|${r.errors.reduce((a, e) => a + e.p1, 0)}|${r.safe ? 1 : 0}`;      // the better analysis of the same game has the larger mark
+const mark = r => `${r.game.m && r.game.ev ? 1 : 0}|${String(r.game.d || 0).padStart(6, '0')}${r.game.v ? '~' + r.game.v : ''}|${r.game.f ? 1 : 0}|${r.errors.length}|${r.errors.reduce((a, e) => a + e.p1, 0)}|${r.safe ? 1 : 0}`;      // the better analysis of the same game has the larger mark. Equally deep: the one named by the newer rules ('~' sorts after '|')
 const hashOf = s => { let a = 5381, b = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = (a * 33) ^ c; b = (b * 31) ^ c; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); }, printOf = l => hashOf(l.map(r => r.game.id + mark(r)).join());
 const records = db => { const E = {}, S = {}; for (const e of db.errors) (E[e.g] ||= []).push(e); for (const x of db.safe) S[x.g] = x; return db.games.map(game => ({ game, errors: E[game.id] || [], safe: S[game.id] || null })); };
 const order = (a, b) => a.game.t - b.game.t || (a.game.id < b.game.id ? -1 : 1);
